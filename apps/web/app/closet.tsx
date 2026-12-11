@@ -6,6 +6,7 @@ import {
   type Category, type Garment, type Occasion, type Season, type State,
 } from '@poosha/core';
 import { draftName } from '@poosha/core/vision';
+import { parseReceipt, type ReceiptItem } from '@poosha/core/receipt';
 import { Icon, Pic, Sheet, processPhoto, scanVideo, type Processed } from './kit';
 import { clientFor } from './api';
 
@@ -80,7 +81,7 @@ export function Closet({ s, open, onAdd, up }: { s: State; open: (g: Garment) =>
 }
 
 /** Dark "Add to closet" sheet: pick several photos or take one; manual entry for items without a photo. */
-export function AddSheet({ close, start, manual, link }: { close: () => void; start: (files: File[]) => void; manual: () => void; link: ((url: string) => Promise<void>) | null }) {
+export function AddSheet({ close, start, manual, link, receipt }: { close: () => void; start: (files: File[]) => void; manual: () => void; link: ((url: string) => Promise<void>) | null; receipt: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -115,6 +116,7 @@ export function AddSheet({ close, start, manual, link }: { close: () => void; st
         <button onClick={() => cam.current?.click()}><Icon n="camera" />دوربین</button>
         <button onClick={() => vid.current?.click()}><Icon n="video" />ویدیو</button>
         <button onClick={() => setLinkOpen((o) => !o)} aria-expanded={linkOpen}><Icon n="link" />لینک فروشگاه</button>
+        <button onClick={receipt}><Icon n="receipt" />رسید خرید</button>
         <button onClick={manual}><Icon n="pencil" />دستی</button>
       </div>
       {linkOpen && (link ? (
@@ -236,6 +238,67 @@ export function ItemPage({ g, close, edit, style, remove }: { g: Garment; close:
         {g.sample && <p className="muted small" style={{ marginTop: 10 }}>این یک لباس نمونه است.</p>}
       </div>
       <div className="bottombar row"><button className="pill grow" onClick={style}><Icon n="spark" s={18} />استایل با این</button><button className="pill outline" onClick={edit}><Icon n="pencil" s={18} />ویرایش</button></div>
+    </div>
+  );
+}
+
+type Row = ReceiptItem & { on: boolean; color?: string };
+
+/** Receipt / order import: paste the text, or read a receipt photo in this browser; tick items to add. */
+export function ReceiptSheet({ close, up }: { close: () => void; up: Up }) {
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [ocr, setOcr] = useState<{ p: number } | null>(null);
+  const [err, setErr] = useState('');
+  const photo = useRef<HTMLInputElement>(null);
+  const find = (t = text) => { const r = parseReceipt(t).map((x) => ({ ...x, on: true })); setRows(r); setErr(r.length ? '' : 'در این متن لباسی پیدا نشد. اگر نام لباس‌ها در رسید هست، متن را بررسی یا دستی اضافه کن.'); };
+  const read = async (f: File) => {
+    setOcr({ p: 0 }); setErr('');
+    try {
+      const { createWorker } = await import('tesseract.js');
+      const base = new URL('ocr/', location.href).href;
+      const w = await createWorker(['fas', 'eng'], 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true, workerBlobURL: false,
+        logger: (m: { status: string; progress: number }) => m.status === 'recognizing text' && setOcr({ p: m.progress }) });
+      const { data } = await w.recognize(f);
+      await w.terminate();
+      setText(data.text); find(data.text);
+    } catch { setErr('خواندن عکس رسید نشد. متن رسید را بچسبان.'); } finally { setOcr(null); }
+  };
+  const patch = (i: number, p: Partial<Row>) => setRows((r) => r && r.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const chosen = rows?.filter((r) => r.on) ?? [];
+  const add = () => {
+    up((s) => chosen.reduce((st, r) => upsertGarment(st, { name: r.name, category: r.category, color: r.color ?? 'grey', occasions: ['daily'], season: 'all', notes: 'از رسید خرید' }), s), `${fa(chosen.length)} لباس به کمد اضافه شد`);
+    close();
+  };
+  return (
+    <div className="page">
+      <div className="pagehead"><button className="ib" aria-label="بستن" onClick={close}><Icon n="close" /></button><b>رسید خرید</b><span style={{ width: 40 }} /></div>
+      <p className="muted" style={{ fontSize: 13.5 }}>متن رسید، ایمیل یا پیامک سفارش را بچسبان، یا از رسید عکس بگیر. عکس روی همین دستگاه خوانده می‌شود و جایی فرستاده نمی‌شود. قیمت‌ها ذخیره نمی‌شوند.</p>
+      <textarea className="receipt-text" dir="auto" rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={'مثلاً:\nشلوار جین راسته آبی  ۱٬۸۹۰٬۰۰۰ تومان\nکت تک پشمی سرمه‌ای  ۴٬۵۰۰٬۰۰۰ تومان'} aria-label="متن رسید" />
+      <div className="row" style={{ gap: 8, marginTop: 10 }}>
+        <button className="pill" style={{ flex: 1 }} disabled={!text.trim() || !!ocr} onClick={() => find()}>پیدا کردن لباس‌ها</button>
+        <button className="pill light" disabled={!!ocr} onClick={() => photo.current?.click()}><Icon n="camera" s={18} />عکس رسید</button>
+      </div>
+      <input ref={photo} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) read(f); }} />
+      {ocr && <><div className="progress"><i style={{ width: `${ocr.p * 100}%` }} /></div><p className="muted" style={{ fontSize: 13 }}>در حال خواندن رسید روی همین دستگاه… بار اول داده‌ی زبان (حدود ۴ مگابایت) از خود پوشا بارگیری می‌شود.</p></>}
+      {err && <p className="muted" style={{ color: 'var(--warn)', fontSize: 13.5 }}>{err}</p>}
+      {rows && rows.length > 0 && <div className="rlist">
+        {rows.map((r, i) => (
+          <div key={i} className={'rrow' + (r.on ? '' : ' off')}>
+            <input type="checkbox" checked={r.on} onChange={(e) => patch(i, { on: e.target.checked })} aria-label={'افزودن ' + r.name} />
+            <Pic g={{ name: r.name, category: r.category, color: r.color ?? 'grey' }} />
+            <div className="rfields">
+              <input value={r.name} onChange={(e) => patch(i, { name: e.target.value })} aria-label="نام" />
+              <div className="row" style={{ gap: 6 }}>
+                <select value={r.category} onChange={(e) => patch(i, { category: e.target.value as Category })} aria-label="دسته">{Object.entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <select value={r.color ?? ''} onChange={(e) => patch(i, { color: e.target.value })} aria-label="رنگ" className={r.color ? '' : 'need'}>
+                  {!r.color && <option value="">رنگ؟</option>}{Object.entries(COLORS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+                {r.qty > 1 && <span className="muted" style={{ fontSize: 12 }}>{fa(r.qty)} عدد</span>}
+              </div>
+            </div>
+          </div>))}
+      </div>}
+      {rows && rows.length > 0 && <button className="pill block" style={{ position: 'sticky', bottom: 16, marginTop: 16 }} disabled={!chosen.length} onClick={add}>افزودن {fa(chosen.length)} لباس به کمد</button>}
     </div>
   );
 }

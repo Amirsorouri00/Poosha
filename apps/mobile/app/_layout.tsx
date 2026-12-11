@@ -22,6 +22,7 @@ export default function Root() {
           <Stack.Screen name="item" />
           <Stack.Screen name="me" options={{ presentation: 'modal' }} />
           <Stack.Screen name="plan" />
+          <Stack.Screen name="receipt" options={{ presentation: 'fullScreenModal' }} />
         </Stack>
       </StoreProvider>
     </SafeAreaProvider>

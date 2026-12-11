@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and three M2 slices (on-device intake, product-link import, closet video scan) are done.** Next: the rest of M2 (receipt import, a model-based Prettify), then M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and four M2 slices (on-device intake, product-link import, closet video scan, receipt import) are done.** Next: a model-based Prettify (needs the on-device vs GPU-server decision), then M3.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -148,7 +148,32 @@ Checks run:
 Not run:
 
 - Real closet videos.
-- The phone scan on a device. Speed on a phone is unknown.
+- The phone scan on a device. Speed on a phone is unknown. The user later confirmed the scan works on their iPhone.
+
+**M2 receipt import, 2026-12-11**
+
+- The add sheet has **رسید خرید**. Paste the text of a receipt, an order email or an SMS. Poosha lists the clothes the text names, with category and colour when written, and the user ticks, edits and adds them.
+- A line becomes an item only if it names a garment; a following «رنگ: …» or "Color: …" line sets its colour.
+- Prices, totals, shipping, SKUs, sizes and quantities are stripped and never stored. Items without a colour are flagged «رنگ؟». Items are added without photos and show the drawn illustration. The parser is `@poosha/core/receipt`.
+- Category reading now follows head-noun order: the first garment word in Persian, the last in English ("oxford shirt" is a top).
+- Receipt photos (web only): text is read in the browser with tesseract.js (Apache-2.0) and its Persian and English data from `@tesseract.js-data`.
+  - `apps/web/scripts/copy-ocr.mjs` runs before dev and build and copies the engine and data from node_modules into `public/ocr`, so they are served from Poosha itself: no CDN, the photo never leaves the device, and the files are not committed.
+  - The browser downloads about 7 MB the first time.
+- The phone reads pasted text only; Expo Go has no text recognition. A development build could add it later.
+
+Checks run:
+
+- `npm test`: 16 pass. They include 4 receipt tests on synthetic receipts (a Persian shop receipt, an English order email, OCR text with direction marks, no garments) and head-noun cases.
+- Web at 390 px:
+  - A pasted Persian receipt gave 3 items; shipping and the total were ignored; the bag without a colour showed «رنگ؟».
+  - A receipt image drawn in Vazirmatn was read in about 1.5 s and gave all 3 garments and no totals. «آبی» was misread as "JT", so that item asked for a colour.
+  - Adding only the ticked item kept it after reload, with no price. The test item was then removed.
+- Mobile: type-checks and bundles for iOS.
+
+Not run:
+
+- Real receipt photos.
+- The phone receipt screen on a device.
 
 ## Product, business, and technical roadmap
 

@@ -39,7 +39,9 @@ test('Persian whole-word categories and colour words', () => {
   assert.equal(categoryFromText('کت تک پشمی'), 'layer');
   assert.equal(categoryFromText('پیراهن بلند مجلسی'), 'dress');
   assert.equal(categoryFromText('شلوار جین راسته'), 'bottom');
-  assert.equal(categoryFromText('Chunky knit scarf'), 'top'); // earliest mention wins; user confirms in review
+  assert.equal(categoryFromText('Chunky knit scarf'), 'accessory'); // English head noun is last
+  assert.equal(categoryFromText('Oxford Shirt'), 'top');
+  assert.equal(categoryFromText('Leather Oxford Shoes'), 'shoes');
   assert.equal(categoryFromText('Gift card'), undefined);
   assert.equal(colorFromText('سرمه‌ای'), 'navy');
   assert.equal(colorFromText('نوک مدادی'), 'grey');

@@ -78,14 +78,20 @@ const WORDS: [Category, string[]][] = [
 
 function tokens(s: string) { return norm(s).split(/[\s,.;:|/()[\]«»"'!?،؛\-–—_+]+/).filter(Boolean); }
 
-/** Category named in the product's own words; undefined when the text names none. Earliest mention wins. */
+/**
+ * Category named in the product's own words; undefined when the text names none. The garment noun leads in
+ * Persian («کت تک پشمی») and comes last in English ("oxford shirt", "knit scarf"), so the earliest Persian
+ * garment word wins, otherwise the last English one.
+ */
 export function categoryFromText(text: string): Category | undefined {
   const t = tokens(text.replace(/t-shirt/gi, 'tshirt'));
-  let best: { i: number; c: Category } | undefined;
+  let fa: { i: number; c: Category } | undefined, en: { i: number; c: Category } | undefined;
   for (const [c, ws] of WORDS) for (const w of ws) {
-    const i = t.indexOf(norm(w === 't-shirt' ? 'tshirt' : w));
-    if (i >= 0 && (!best || i < best.i)) best = { i, c };
+    const k = norm(w === 't-shirt' ? 'tshirt' : w);
+    if (/[a-z]/.test(k)) { const i = t.lastIndexOf(k); if (i >= 0 && (!en || i > en.i)) en = { i, c }; }
+    else { const i = t.indexOf(k); if (i >= 0 && (!fa || i < fa.i)) fa = { i, c }; }
   }
+  const best = fa ?? en;
   // Two-word Persian names that would otherwise read as their first word.
   if (/پیراهن\s*(بلند|مجلسی|زنانه\s*بلند)/.test(norm(text))) return 'dress';
   return best?.c;

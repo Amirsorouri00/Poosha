@@ -56,9 +56,9 @@ export default function Add() {
           <View style={{ width: 36 }} /><Text style={{ color: '#fff', fontSize: 18, fontWeight: '700' }}>افزودن به کمد</Text>
           <Pressable accessibilityLabel="تأیید" disabled={!uris.length} onPress={start} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#ffffff2b', alignItems: 'center', justifyContent: 'center', opacity: uris.length ? 1 : 0.4 }}><Icon n="check" s={18} c="#fff" w={2} /></Pressable>
         </View>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-          {([['image', 'عکس‌ها', () => pick(false)], ['camera', 'دوربین', () => pick(true)], ['video', 'ویدیو', pickVideo], ['link', 'لینک فروشگاه', () => setLinkOpen((o) => !o)], ['pencil', 'دستی', () => router.replace('/garment')]] as const).map(([i, l, f]) => (
-            <Pressable key={l} onPress={() => { tap(); f(); }} style={{ flex: 1, alignItems: 'center', gap: 6, backgroundColor: '#ffffff14', borderRadius: 14, paddingVertical: 14 }}><Icon n={i} c="#fff" /><Text style={{ color: '#fff', fontSize: 12.5 }}>{l}</Text></Pressable>))}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+          {([['image', 'عکس‌ها', () => pick(false)], ['camera', 'دوربین', () => pick(true)], ['video', 'ویدیو', pickVideo], ['link', 'لینک فروشگاه', () => setLinkOpen((o) => !o)], ['receipt', 'رسید خرید', () => router.replace('/receipt')], ['pencil', 'دستی', () => router.replace('/garment')]] as const).map(([i, l, f]) => (
+            <Pressable key={l} onPress={() => { tap(); f(); }} style={{ width: '31.5%', flexGrow: 1, alignItems: 'center', gap: 6, backgroundColor: '#ffffff14', borderRadius: 14, paddingVertical: 14 }}><Icon n={i} c="#fff" /><Text style={{ color: '#fff', fontSize: 12.5 }}>{l}</Text></Pressable>))}
         </View>
         {linkOpen && <View style={{ marginTop: 12, gap: 8 }}>
           <View style={{ flexDirection: 'row', gap: 8 }}>

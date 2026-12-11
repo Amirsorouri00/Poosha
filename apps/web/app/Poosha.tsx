@@ -7,7 +7,7 @@ import {
 } from '@poosha/core';
 import { clientFor, useAccount, type SyncStatus } from './api';
 import { Icon, Pic, Sheet, resize } from './kit';
-import { AddSheet, Closet, ItemPage, Review } from './closet';
+import { AddSheet, Closet, ItemPage, ReceiptSheet, Review } from './closet';
 import { parseProductPage } from '@poosha/core/product';
 import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
 import type { User } from '@poosha/api-client';
@@ -27,6 +27,7 @@ export default function Poosha() {
   const [ai, setAi] = useState<{ text: boolean; vision: boolean; model?: string }>({ text: false, vision: false });
   const [locks, setLocks] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
+  const [receipt, setReceipt] = useState(false);
   const [queue, setQueue] = useState<{ files: File[]; seeds?: Partial<Garment>[] } | null>(null);
 
   useEffect(() => {
@@ -78,7 +79,8 @@ export default function Poosha() {
 
       {view && <ItemPage g={s.wardrobe.find((g) => g.id === view.id) ?? view} close={() => setView(null)} style={() => styleWith(view.id)} edit={() => { setEdit(view); setView(null); }}
         remove={() => { if (confirm('این لباس از کمد و استایل‌ها حذف شود؟')) { up((x) => removeGarment(x, view.id), 'حذف شد'); setView(null); } }} />}
-      {adding && <AddSheet close={() => setAdding(false)} manual={() => { setAdding(false); setEdit({}); }} link={api && account.user ? fromLink : null} start={(f) => { setAdding(false); setQueue({ files: f }); }} />}
+      {adding && <AddSheet close={() => setAdding(false)} manual={() => { setAdding(false); setEdit({}); }} link={api && account.user ? fromLink : null} receipt={() => { setAdding(false); setReceipt(true); }} start={(f) => { setAdding(false); setQueue({ files: f }); }} />}
+      {receipt && <ReceiptSheet close={() => setReceipt(false)} up={up} />}
       {queue && <Review files={queue.files} seeds={queue.seeds} close={() => setQueue(null)} up={up} api={api} vision={ai.vision} />}
       {edit && <Editor g={edit} api={api} vision={ai.vision} close={() => setEdit(null)} save={(g) => { up((x) => upsertGarment(x, g as Garment), g.id ? 'ذخیره شد' : 'به کمد اضافه شد'); setEdit(null); }} />}
       {profile && <Profile s={s} up={up} close={() => setProfile(false)} api={api} setApi={(v) => { localStorage.setItem(API_KEY, v); setApi(v); }} ai={ai} account={account} />}
