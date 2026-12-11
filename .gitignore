@@ -12,3 +12,5 @@ out/
 dist/
 .venv/
 *.db
+apps/api/media/
+media/
