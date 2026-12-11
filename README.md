@@ -25,12 +25,13 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation is done**; M1 (design) is next.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved) and the first M2 slice are done.** Next: the rest of M2 (link and receipt import, video scan, a model-based Prettify), then M3.
 
 ```
-packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation
+packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
+                     on-device photo cut-out, colour and category guess (@poosha/core/vision)
 packages/api-client  typed client: OTP sign-in, token refresh, media upload, offline-first sync, AI stylist
-packages/ui          design tokens shared by web and mobile
+packages/ui          v2 design tokens, line icons and garment silhouettes shared by web and mobile
 apps/web             Next.js 16 static export, Persian RTL, local-first, sign-in + sync in Profile
 apps/mobile          Expo 58 + expo-router: tabs Today / Closet / Stylist / Discover / Me, sign-in modal, sync
 apps/api             FastAPI: email/phone OTP, Google sign-in, JWT + rotating refresh, /sync, /media, /ai
@@ -46,7 +47,7 @@ npm install
 npm run dev:api        # http://127.0.0.1:8000 (POOSHA_DEV=1 returns the OTP code in the response)
 npm run dev:web        # http://localhost:3000
 npm run dev:mobile     # Expo; the app calls the API on the Metro host at port 8000
-npm test               # core stylist checks
+npm test               # core stylist and vision checks
 ```
 
 Free AI: install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b`, and optionally `ollama pull qwen2.5vl:3b` for photo tagging (photos are sent only with the user's consent). Without a model, every client falls back to the labeled local rules stylist. Model answers are validated in `@poosha/core`: invented IDs, excluded IDs and missing locked IDs are rejected.
@@ -60,6 +61,31 @@ Free AI: install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b`, an
 - Mobile: type-checks and bundles for iOS with expo-router.
 - Core tests pass.
 - Not run: the mobile app on a simulator or device, Google sign-in (needs client IDs), real SMS/email delivery, and a real LLM.
+
+**M2 first slice, 2026-12-11: closet intake on the device**
+
+What it does:
+
+- Add to closet takes several photos at once, from the library or the camera.
+- Each photo is cleaned on the device: the background is removed, the dominant colour is named, and the category is guessed from the garment's outline. It runs in the browser on a canvas and on the phone through expo-image-manipulator and upng-js. There are no model weights and no uploads.
+- A review queue flags unsure items. The user edits them, then adds everything in one step.
+- The closet, add sheet, review and item page follow the approved v2 design on web and mobile.
+- The optional vision model refines the name and category only with the user's consent.
+
+Checks run:
+
+- Core vision test: 30 synthetic photos covering 6 garment shapes, 12 colours and 5 backgrounds.
+  - 29/30 cut-outs succeeded, with a mean overlap of 0.97 against the true outline.
+  - 29/30 colours and 29/30 categories were correct.
+  - The miss was a white skirt on an off-white sheet; it is refused with a reason. The test also requires every weak cut-out to report low confidence, and a busy background is refused.
+- Web on a 375 px viewport: 8 synthetic photos were processed in 0.56 s, reviewed (one category fixed, one item renamed) and saved. They were still there after a reload, the item page opened, and the console showed no errors.
+- Mobile: type-checks and bundles for iOS. The PNG decode → cut-out → encode path ran in Node with the same libraries.
+
+Limits:
+
+- This is classical image processing, not a learned model. It needs a plain, contrasting background. Real photos on busy backgrounds are refused rather than cut badly.
+- Category guesses come from the outline only and miss bags and accessories.
+- Not run: real camera photos, the phone app on a simulator or device, link and receipt import, and video scan.
 
 ## Product, business, and technical roadmap
 

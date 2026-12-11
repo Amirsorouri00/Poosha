@@ -6,53 +6,13 @@ import {
   type Category, type Garment, type Look, type Occasion, type Season, type State, type StyleResult,
 } from '@poosha/core';
 import { clientFor, useAccount, type SyncStatus } from './api';
+import { Icon, Pic, Sheet, resize } from './kit';
+import { AddSheet, Closet, ItemPage, Review } from './closet';
 import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
 const API_KEY = 'poosha.api';
 type Tab = 'today' | 'closet' | 'stylist' | 'looks' | 'plan';
-
-// ---------- icons ----------
-const P: Record<string, string> = {
-  today: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z', closet: 'M8 3 3 6l-2 5 5 2 2-3v11h8V10l2 3 5-2-2-5-5-3c-1 3-7 3-8 0z',
-  stylist: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
-  looks: 'M6 3h12v18l-6-4-6 4z', plan: 'M4 5h16v16H4zM8 2v6m8-6v6M4 10h16', plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18',
-  send: 'M3 12h14m-6-6 6 6-6 6', lock: 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3', camera: 'M3 7h4l2-3h6l2 3h4v14H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
-};
-const Icon = ({ n, s = 22 }: { n: string; s?: number }) => (
-  <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>
-);
-const SIL: Record<Category, string> = {
-  top: 'M8 3 3 6l-2 5 5 2 2-3v11h8V10l2 3 5-2-2-5-5-3c-1 3-7 3-8 0z', bottom: 'M6 2h12l1 20h-5l-2-12-2 12H5z',
-  dress: 'M9 2h6l-1 5 5 15H5l5-15z', layer: 'M8 2 2 6v16h6V9l4 4 4-4v13h6V6l-6-4-4 4z', shoes: 'M2 15c3 0 5-3 6-7h4c0 3 2 5 6 5 2 0 4 1 4 4v2H2z',
-  bag: 'M4 8h16l1 13H3zM8 8V5a4 4 0 0 1 8 0v3', accessory: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
-};
-
-function Pic({ g, className = '' }: { g?: Garment; className?: string }) {
-  if (!g) return <div className={'pic ' + className} />;
-  if (g.image) return <div className={'pic ' + className}><img src={g.image} alt={g.name} /></div>;
-  const hex = colorHex(g.color);
-  const light = ['#f7f6f2', '#eee4d0', '#d8c3a5', '#e8a0b4', '#e5b83b'].includes(hex);
-  return (
-    <div className={'pic ' + className} role="img" aria-label={g.name}>
-      <div className="swatch" style={{ background: `linear-gradient(160deg, ${hex}22, ${hex}55)` }}>
-        <svg viewBox="0 0 24 24"><path d={SIL[g.category]} fill={hex} stroke={light ? '#00000033' : 'none'} strokeWidth={0.5} /></svg>
-      </div>
-    </div>
-  );
-}
-
-async function resize(file: File, max = 640): Promise<string> {
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  await new Promise((ok, err) => { img.onload = ok; img.onerror = err; img.src = url; });
-  const k = Math.min(1, max / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(url);
-  return c.toDataURL('image/jpeg', 0.82);
-}
 
 // ---------- app ----------
 export default function Poosha() {
@@ -65,6 +25,8 @@ export default function Poosha() {
   const [api, setApi] = useState('');
   const [ai, setAi] = useState<{ text: boolean; vision: boolean; model?: string }>({ text: false, vision: false });
   const [locks, setLocks] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [queue, setQueue] = useState<File[] | null>(null);
 
   useEffect(() => {
     let raw: unknown = null;
@@ -73,7 +35,7 @@ export default function Poosha() {
     const host = location.hostname;
     setApi(localStorage.getItem(API_KEY) ?? (host === 'localhost' || host === '127.0.0.1' ? 'http://127.0.0.1:8000' : ''));
   }, []);
-  useEffect(() => { if (s) localStorage.setItem(KEY, JSON.stringify(s)); }, [s]);
+  useEffect(() => { if (!s) return; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { setToast('حافظه‌ی مرورگر پر است؛ برای نگه داشتن عکس‌ها وارد حساب شو.'); } }, [s]);
   useEffect(() => {
     if (!api) { setAi({ text: false, vision: false }); return; }
     clientFor(api).ai.status().then(setAi).catch(() => setAi({ text: false, vision: false }));
@@ -94,12 +56,11 @@ export default function Poosha() {
       </div>
 
       {tab === 'today' && <Today s={s} up={up} byId={byId} go={setTab} api={api} />}
-      {tab === 'closet' && <Closet s={s} open={setView} add={() => setEdit({})} />}
+      {tab === 'closet' && <Closet s={s} open={setView} onAdd={() => setAdding(true)} up={up} />}
       {tab === 'stylist' && <Stylist s={s} up={up} byId={byId} api={api} ai={ai} locks={locks} setLocks={setLocks} />}
       {tab === 'looks' && <Looks s={s} up={up} byId={byId} go={setTab} />}
       {tab === 'plan' && <Plan s={s} up={up} byId={byId} />}
 
-      {tab === 'closet' && <button className="fab" aria-label="افزودن لباس" onClick={() => setEdit({})}><Icon n="plus" s={26} /></button>}
 
       <nav className="tabbar"><div className="in">
         {([['today', 'امروز'], ['closet', 'کمد'], ['stylist', 'استایلیست'], ['looks', 'استایل‌ها'], ['plan', 'تقویم']] as [Tab, string][]).map(([k, l]) => (
@@ -107,37 +68,15 @@ export default function Poosha() {
         ))}
       </div></nav>
 
-      {view && (
-        <Sheet close={() => setView(null)}>
-          <Pic g={view} className="detail" />
-          <h1 style={{ marginTop: 14 }}>{view.name}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {CATEGORIES[view.category]} · {colorLabel(view.color)} · {SEASONS[view.season]}{view.brand ? ' · ' + view.brand : ''}
-          </p>
-          <div className="chips" style={{ marginTop: 8 }}>{view.occasions.map((o) => <span key={o} className="chip">{OCCASIONS[o].emoji} {OCCASIONS[o].label}</span>)}</div>
-          <div className="row" style={{ margin: '8px 0 16px' }}>
-            <div className="card stat"><b>{fa(view.wearCount)}</b><span>بار پوشیده</span></div>
-            <div className="card stat"><b>{view.lastWorn ? faDate(view.lastWorn, { day: 'numeric', month: 'short' }) : '—'}</b><span>آخرین بار</span></div>
-            {view.price ? <div className="card stat"><b>{fa(Math.round(view.price / Math.max(1, view.wearCount)).toLocaleString())}</b><span>هزینه هر بار</span></div> : null}
-          </div>
-          <button className="btn full" onClick={() => styleWith(view.id)}>✨ استایل با این لباس</button>
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn ghost grow" onClick={() => { setEdit(view); setView(null); }}>ویرایش</button>
-            <button className="btn danger grow" onClick={() => { if (confirm('این لباس از کمد و استایل‌ها حذف شود؟')) { up((x) => removeGarment(x, view.id), 'حذف شد'); setView(null); } }}>حذف</button>
-          </div>
-          {view.sample && <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>این یک لباس نمونه است.</p>}
-        </Sheet>
-      )}
+      {view && <ItemPage g={s.wardrobe.find((g) => g.id === view.id) ?? view} close={() => setView(null)} style={() => styleWith(view.id)} edit={() => { setEdit(view); setView(null); }}
+        remove={() => { if (confirm('این لباس از کمد و استایل‌ها حذف شود؟')) { up((x) => removeGarment(x, view.id), 'حذف شد'); setView(null); } }} />}
+      {adding && <AddSheet close={() => setAdding(false)} manual={() => { setAdding(false); setEdit({}); }} start={(f) => { setAdding(false); setQueue(f); }} />}
+      {queue && <Review files={queue} close={() => setQueue(null)} up={up} api={api} vision={ai.vision} />}
       {edit && <Editor g={edit} api={api} vision={ai.vision} close={() => setEdit(null)} save={(g) => { up((x) => upsertGarment(x, g as Garment), g.id ? 'ذخیره شد' : 'به کمد اضافه شد'); setEdit(null); }} />}
       {profile && <Profile s={s} up={up} close={() => setProfile(false)} api={api} setApi={(v) => { localStorage.setItem(API_KEY, v); setApi(v); }} ai={ai} account={account} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
-}
-
-function Sheet({ close, children }: { close: () => void; children: React.ReactNode }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && close(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
-  return <div className="sheet-bg" onClick={close}><div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog"><div className="grab" />{children}</div></div>;
 }
 
 type Up = (f: (x: State) => State, msg?: string) => void;
@@ -195,32 +134,6 @@ function Today({ s, up, byId, go, api }: { s: State; up: Up; byId: ById; go: (t:
         <h2>برنامه‌ی پیش رو <small><button onClick={() => go('plan')}>تقویم ←</button></small></h2>
         <div className="card">{upcoming.map((p) => <div key={p.id} className="day"><div className="d"><b>{faDate(p.date, { day: 'numeric' })}</b><span>{faDate(p.date, { weekday: 'short' })}</span></div><div className="grow">{p.title}</div><div className="mini">{p.ids.slice(0, 4).map((id) => <Pic key={id} g={byId(id)} />)}</div></div>)}</div>
       </>}
-    </>
-  );
-}
-
-// ---------- Closet ----------
-function Closet({ s, open, add }: { s: State; open: (g: Garment) => void; add: () => void }) {
-  const [cat, setCat] = useState<Category | 'all'>('all');
-  const [q, setQ] = useState('');
-  const list = s.wardrobe.filter((g) => (cat === 'all' || g.category === cat) && (!q || (g.name + colorLabel(g.color) + (g.brand ?? '')).includes(q)));
-  return (
-    <>
-      <h1>کمد</h1>
-      <p className="muted" style={{ marginTop: 0 }}>{fa(s.wardrobe.length)} لباس</p>
-      <input className="input" placeholder="جستجو در کمد…" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="chips" style={{ marginTop: 8 }}>
-        <button className={'chip' + (cat === 'all' ? ' on' : '')} onClick={() => setCat('all')}>همه</button>
-        {(Object.keys(CATEGORIES) as Category[]).map((c) => { const n = s.wardrobe.filter((g) => g.category === c).length; return n ? <button key={c} className={'chip' + (cat === c ? ' on' : '')} onClick={() => setCat(c)}>{CATEGORIES[c]} {fa(n)}</button> : null; })}
-      </div>
-      {list.length ? (
-        <div className="grid">{list.map((g) => (
-          <button key={g.id} className="tile" onClick={() => open(g)}>
-            <Pic g={g} />{g.sample && <span className="badge">نمونه</span>}<div className="cap">{g.name}</div>
-          </button>))}</div>
-      ) : (
-        <div className="empty"><p>{s.wardrobe.length ? 'چیزی پیدا نشد.' : 'کمدت خالی است. اولین لباست را اضافه کن.'}</p><button className="btn" onClick={add}>افزودن لباس</button></div>
-      )}
     </>
   );
 }

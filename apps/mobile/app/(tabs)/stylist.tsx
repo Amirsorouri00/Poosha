@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { parseRequest, planLook, saveLook, today, type StyleResult } from '@poosha/core';
@@ -10,9 +11,12 @@ export default function Stylist() {
   const [text, setText] = useState('');
   const [res, setRes] = useState<StyleResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const { lock } = useLocalSearchParams<{ lock?: string }>();
+  const [locks, setLocks] = useState<string[]>([]);
+  useEffect(() => { if (lock) setLocks([lock]); }, [lock]);
   const run = async () => {
     setBusy(true);
-    try { setRes(await client.ai.style(s.wardrobe, parseRequest(text, s.wardrobe))); } finally { setBusy(false); }
+    try { setRes(await client.ai.style(s.wardrobe, parseRequest(text, s.wardrobe, { locked: locks }))); } finally { setBusy(false); }
   };
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
@@ -23,6 +27,7 @@ export default function Stylist() {
           <TextInput style={{ flex: 1, padding: 10, textAlign: 'right' }} value={text} onChangeText={setText} placeholder="امروز کجا می‌روی؟" onSubmitEditing={run} />
           <Btn title={busy ? '…' : 'بفرست'} onPress={run} disabled={busy} />
         </View>
+        {locks.length > 0 && <View style={[st.row, { marginTop: 8 }]}>{locks.map((id) => <Text key={id} onPress={() => setLocks(locks.filter((x) => x !== id))} style={st.src}>🔒 {byId(id)?.name} ×</Text>)}</View>}
         {res && !res.ok && <View style={st.notice}><Text>{res.reason}</Text></View>}
         {res?.ok && res.looks.map((l) => <LookCard key={l.id} look={l} byId={byId}>
           <Btn title="ذخیره" onPress={() => up((x) => saveLook(x, l))} />

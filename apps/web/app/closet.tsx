@@ -1,0 +1,209 @@
+'use client';
+// Closet (v2 design): Closet | Wishlist tabs, add sheet, on-device processing queue with review, item page.
+import { useEffect, useRef, useState } from 'react';
+import {
+  CATEGORIES, COLORS, OCCASIONS, SEASONS, colorLabel, fa, faDate, removeGarment, upsertGarment,
+  type Category, type Garment, type Occasion, type Season, type State,
+} from '@poosha/core';
+import { draftName } from '@poosha/core/vision';
+import { Icon, Pic, Sheet, processPhoto, type Processed } from './kit';
+import { clientFor } from './api';
+
+type Up = (f: (x: State) => State, msg?: string) => void;
+type Sort = 'new' | 'most' | 'least' | 'color';
+const SORTS: Record<Sort, string> = { new: 'جدیدترین', most: 'پرپوش‌ترین', least: 'کم‌پوش‌ترین', color: 'رنگ' };
+const COLOR_ORDER = Object.keys(COLORS);
+
+export function Closet({ s, open, onAdd, up }: { s: State; open: (g: Garment) => void; onAdd: () => void; up: Up }) {
+  const [tab, setTab] = useState<'closet' | 'wish'>('closet');
+  const [cat, setCat] = useState<Category | 'all'>('all');
+  const [sort, setSort] = useState<Sort>('new');
+  const [sortOpen, setSortOpen] = useState(false);
+  const [q, setQ] = useState<string | null>(null);
+  const [sel, setSel] = useState<string[] | null>(null);
+  const [filter, setFilter] = useState<{ colors: string[]; season: Season | 'any' }>({ colors: [], season: 'any' });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const w = s.wardrobe;
+  const list = w
+    .filter((g) => (cat === 'all' || g.category === cat) && (!q || (g.name + colorLabel(g.color) + (g.brand ?? '')).includes(q))
+      && (!filter.colors.length || filter.colors.includes(g.color)) && (filter.season === 'any' || g.season === filter.season || g.season === 'all'))
+    .sort((a, b) => sort === 'new' ? b.createdAt.localeCompare(a.createdAt) : sort === 'most' ? b.wearCount - a.wearCount : sort === 'least' ? a.wearCount - b.wearCount : COLOR_ORDER.indexOf(a.color) - COLOR_ORDER.indexOf(b.color));
+  const nFilters = filter.colors.length + (filter.season === 'any' ? 0 : 1);
+  return (
+    <div className="closet">
+      <div className="tabs2">
+        <button className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>کمد</button>
+        <button className={tab === 'wish' ? 'on' : ''} onClick={() => setTab('wish')}>علاقه‌مندی‌ها</button>
+      </div>
+      {tab === 'wish' ? (
+        <div className="empty"><Icon n="heart" s={30} /><p>علاقه‌مندی‌ها به‌زودی: لباس‌هایی که دوست داری بخری، با هشدار قیمت فقط از فروشگاه‌های مجاز.</p></div>
+      ) : <>
+        <button className="pill block" onClick={onAdd}><Icon n="plus" s={18} />افزودن به کمد</button>
+        <div className="listbar">
+          <div style={{ position: 'relative' }}>
+            <button className="sortbtn" onClick={() => setSortOpen((o) => !o)}>{SORTS[sort]}<Icon n="chev" s={16} /></button>
+            <div className="muted small">{fa(list.length)} لباس</div>
+            {sortOpen && <div className="menu">{(Object.keys(SORTS) as Sort[]).map((k) => <button key={k} className={k === sort ? 'on' : ''} onClick={() => { setSort(k); setSortOpen(false); }}>{SORTS[k]}{k === sort && <Icon n="check" s={16} />}</button>)}</div>}
+          </div>
+          <div className="row" style={{ gap: 0 }}>
+            <button className={'ib' + (q !== null ? ' on' : '')} aria-label="جستجو" onClick={() => setQ(q === null ? '' : null)}><Icon n="search" /></button>
+            <button className={'ib' + (sel ? ' on' : '')} aria-label="انتخاب" onClick={() => setSel(sel ? null : [])}><Icon n="select" /></button>
+            <button className={'ib' + (nFilters ? ' on' : '')} aria-label="فیلتر" onClick={() => setFilterOpen(true)}><Icon n="filter" />{nFilters ? <i className="dotn">{fa(nFilters)}</i> : null}</button>
+          </div>
+        </div>
+        {q !== null && <input className="input" autoFocus placeholder="جستجو با نام، رنگ یا برند…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 8 }} />}
+        <div className="chips">
+          <button className={'chip' + (cat === 'all' ? ' on' : '')} onClick={() => setCat('all')}>همه</button>
+          {(Object.keys(CATEGORIES) as Category[]).map((c) => { const n = w.filter((g) => g.category === c).length; return n ? <button key={c} className={'chip' + (cat === c ? ' on' : '')} onClick={() => setCat(cat === c ? 'all' : c)}>{CATEGORIES[c]} <small>{fa(n)}</small></button> : null; })}
+        </div>
+        {list.length ? (
+          <div className="pgrid">{list.map((g) => { const on = sel?.includes(g.id); return (
+            <button key={g.id} className="ptile" onClick={() => sel ? setSel(on ? sel.filter((x) => x !== g.id) : [...sel, g.id]) : open(g)}>
+              <Pic g={g} />{g.sample && <span className="badge">نمونه</span>}{sel && <span className={'tick' + (on ? ' on' : '')}>{on && <Icon n="check" s={12} w={2.6} />}</span>}
+              <b>{g.brand || CATEGORIES[g.category]}</b><span>{g.name}</span>
+            </button>); })}</div>
+        ) : (
+          <div className="empty"><p>{w.length ? 'چیزی با این فیلترها پیدا نشد.' : 'کمدت خالی است. از عکس‌هایت شروع کن؛ پوشا هر لباس را جدا و تمیز می‌کند.'}</p>{!w.length && <button className="pill" onClick={onAdd}>افزودن به کمد</button>}</div>
+        )}
+        {sel && <div className="selbar"><span>{fa(sel.length)} انتخاب شده</span>
+          <button className="pill sm white" disabled={!sel.length} onClick={() => { if (confirm(`${fa(sel.length)} لباس از کمد حذف شود؟`)) { up((x) => sel.reduce((st, id) => removeGarment(st, id), x), 'حذف شد'); setSel(null); } }}><Icon n="trash" s={16} />حذف</button>
+          <button className="pill sm ghostdark" onClick={() => setSel(null)}>لغو</button></div>}
+      </>}
+      {filterOpen && <Sheet close={() => setFilterOpen(false)}>
+        <h2 style={{ marginTop: 4 }}>فیلتر</h2>
+        <div className="field"><span>رنگ</span><div className="colors">{Object.entries(COLORS).map(([k, c]) => { const on = filter.colors.includes(k); return <button key={k} aria-label={c.label} title={c.label} className={'dot' + (on ? ' on' : '')} style={{ background: c.hex }} onClick={() => setFilter((f) => ({ ...f, colors: on ? f.colors.filter((x) => x !== k) : [...f.colors, k] }))} />; })}</div></div>
+        <div className="field"><span>فصل</span><div className="chips wrap">{(['any', 'spring', 'summer', 'autumn', 'winter'] as const).map((x) => <button key={x} className={'chip' + (filter.season === x ? ' on' : '')} onClick={() => setFilter((f) => ({ ...f, season: x }))}>{x === 'any' ? 'همه' : SEASONS[x]}</button>)}</div></div>
+        <div className="row"><button className="pill grow" onClick={() => setFilterOpen(false)}>نمایش {fa(list.length)} لباس</button><button className="pill outline" onClick={() => setFilter({ colors: [], season: 'any' })}>پاک کردن</button></div>
+      </Sheet>}
+    </div>
+  );
+}
+
+/** Dark "Add to closet" sheet: pick several photos or take one; manual entry for items without a photo. */
+export function AddSheet({ close, start, manual }: { close: () => void; start: (files: File[]) => void; manual: () => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [urls, setUrls] = useState<string[]>([]);
+  const lib = useRef<HTMLInputElement>(null), cam = useRef<HTMLInputElement>(null);
+  useEffect(() => { const u = files.map((f) => URL.createObjectURL(f)); setUrls(u); return () => u.forEach((x) => URL.revokeObjectURL(x)); }, [files]);
+  const add = (l: FileList | null) => l && setFiles((f) => [...f, ...Array.from(l).filter((x) => x.type.startsWith('image/'))].slice(0, 60));
+  return (
+    <Sheet close={close} dark>
+      <div className="sheethead"><span style={{ width: 38 }} /><b>افزودن به کمد</b>
+        <button className="ib round" aria-label="تأیید" disabled={!files.length} onClick={() => start(files)}><Icon n="check" s={18} w={2} /></button></div>
+      <div className="sources">
+        <button onClick={() => lib.current?.click()}><Icon n="image" />عکس‌ها</button>
+        <button onClick={() => cam.current?.click()}><Icon n="camera" />دوربین</button>
+        <button onClick={manual}><Icon n="pencil" />دستی</button>
+      </div>
+      <input ref={lib} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <p className="hint">{files.length ? `${fa(files.length)} عکس انتخاب شده. پوشا روی همین دستگاه پس‌زمینه را حذف می‌کند و دسته و رنگ را حدس می‌زند؛ عکسی جایی فرستاده نمی‌شود.` : 'هر لباس را جدا، روی یک سطح ساده، عکس بگیر. می‌توانی چند عکس را با هم انتخاب کنی.'}</p>
+      {files.length > 0 && <div className="camroll">{urls.map((u, i) => (
+        <button key={u} onClick={() => setFiles((f) => f.filter((_, j) => j !== i))} aria-label="برداشتن"><img src={u} alt="" /><span className="tick on"><Icon n="check" s={12} w={2.6} /></span></button>))}</div>}
+      {files.length > 0 && <button className="pill white block" style={{ marginTop: 14 }} onClick={() => start(files)}>پردازش {fa(files.length)} عکس</button>}
+    </Sheet>
+  );
+}
+
+type Job = { id: string; file: File; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; error?: string; open?: boolean };
+
+/** Processing queue + review: every item is checked by the user before it enters the closet. */
+export function Review({ files, close, up, api, vision }: { files: File[]; close: () => void; up: Up; api: string; vision: boolean }) {
+  const [jobs, setJobs] = useState<Job[]>(() => files.map((f, i) => ({ id: `${Date.now()}-${i}`, file: f, status: 'queued', draft: {} })));
+  const [consent, setConsent] = useState(false);
+  const patch = (id: string, p: Partial<Job> | ((j: Job) => Partial<Job>)) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...(typeof p === 'function' ? p(j) : p) } : j)));
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      for (const j of jobs) {
+        if (stop) return;
+        patch(j.id, { status: 'working' });
+        await new Promise((r) => setTimeout(r, 16));
+        try {
+          const out = await processPhoto(j.file);
+          const a = out.analysis;
+          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'] } });
+        } catch { patch(j.id, { status: 'error', error: 'این عکس باز نشد.' }); }
+      }
+    })();
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Optional: the vision model on the user's own Poosha server refines name and category, only with consent.
+  const refine = async () => {
+    if (!api) return;
+    for (const j of jobs) {
+      if (j.status !== 'ready' || !j.out) continue;
+      try { const t = await clientFor(api).ai.tag(j.out.photo); patch(j.id, (x) => ({ draft: { ...x.draft, ...t } })); } catch { /* keep on-device guess */ }
+    }
+  };
+  const ready = jobs.filter((j) => j.status === 'ready');
+  const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
+  const unsure = (j: Job) => !!j.out && (!j.out.analysis.ok || j.out.analysis.confidence < 0.5 || j.out.analysis.categoryConfidence < 0.6);
+  const save = () => {
+    up((s) => ready.reduce((st, j) => upsertGarment(st, {
+      name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'), category: j.draft.category ?? 'top', color: j.draft.color ?? 'black',
+      occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand,
+      image: j.useOriginal || !j.out?.cutout ? j.out?.photo : j.out.cutout,
+    }), s), `${fa(ready.length)} لباس به کمد اضافه شد`);
+    close();
+  };
+  return (
+    <div className="page">
+      <div className="pagehead"><button className="ib" aria-label="بستن" onClick={close}><Icon n="close" /></button><b>لباس‌های جدید</b><span style={{ width: 40 }} /></div>
+      <h1 style={{ fontSize: 22 }}>{done < jobs.length ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}` : `${fa(ready.length)} لباس آماده است`}</h1>
+      <p className="muted" style={{ marginTop: 2, fontSize: 13.5 }}>پس‌زمینه روی همین دستگاه حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.</p>
+      <div className="progress"><i style={{ width: `${(done / jobs.length) * 100}%` }} /></div>
+      {vision && api && <label className="row consent"><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); if (e.target.checked) refine(); }} disabled={done < jobs.length} />
+        دقیق‌تر کن: عکس‌ها برای تشخیص به سرور پوشای خودم فرستاده شوند</label>}
+      {jobs.map((j) => (
+        <div key={j.id} className="rrow">
+          <div className="rthumb">{j.out ? <Pic g={{ image: j.useOriginal || !j.out.cutout ? j.out.photo : j.out.cutout, name: j.draft.name }} /> : <div className="pic"><span className="spinner dark" /></div>}</div>
+          <div className="grow" style={{ minWidth: 0 }}>
+            {j.status === 'ready' ? <>
+              <input className="bare" value={j.draft.name ?? ''} onChange={(e) => patch(j.id, (x) => ({ draft: { ...x.draft, name: e.target.value } }))} aria-label="نام" />
+              <div className="muted small">{CATEGORIES[j.draft.category!]} · {colorLabel(j.draft.color!)} · {SEASONS[j.draft.season!]}</div>
+              {unsure(j) && <div className="warn"><Icon n="warn" s={14} />{!j.out!.analysis.ok ? j.out!.analysis.reason + ' عکس اصلی نگه داشته شد.' : j.out!.analysis.confidence < 0.5 ? 'لبه‌ی لباس مطمئن نیست؛ نتیجه را نگاه کن.' : 'دسته را بررسی کن.'}</div>}
+            </> : <div className="muted small">{j.status === 'error' ? j.error : j.status === 'working' ? 'در حال حذف پس‌زمینه…' : 'در صف'}</div>}
+          </div>
+          {j.status === 'ready' && <button className="ib soft" aria-label="ویرایش" onClick={() => patch(j.id, { open: !j.open })}><Icon n="pencil" s={18} /></button>}
+          {j.status !== 'working' && <button className="ib" aria-label="برداشتن" onClick={() => setJobs((js) => js.filter((x) => x.id !== j.id))}><Icon n="close" s={18} /></button>}
+          {j.open && j.status === 'ready' && <div className="redit">
+            <div className="chips wrap">{(Object.keys(CATEGORIES) as Category[]).map((c) => <button key={c} className={'chip' + (j.draft.category === c ? ' on' : '')} onClick={() => patch(j.id, (x) => ({ draft: { ...x.draft, category: c } }))}>{CATEGORIES[c]}</button>)}</div>
+            <div className="colors">{Object.entries(COLORS).map(([k, c]) => <button key={k} aria-label={c.label} title={c.label} className={'dot sm' + (j.draft.color === k ? ' on' : '')} style={{ background: c.hex }} onClick={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} />)}</div>
+            <div className="chips wrap">{(Object.keys(SEASONS) as Season[]).map((x) => <button key={x} className={'chip' + (j.draft.season === x ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))}>{SEASONS[x]}</button>)}</div>
+            <div className="chips wrap">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => { const on = j.draft.occasions?.includes(o); return <button key={o} className={'chip' + (on ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, occasions: on ? y.draft.occasions!.filter((z) => z !== o) : [...(y.draft.occasions ?? []), o] } }))}>{OCCASIONS[o].label}</button>; })}</div>
+            {j.out?.cutout && <label className="row small"><input type="checkbox" checked={!!j.useOriginal} onChange={(e) => patch(j.id, { useOriginal: e.target.checked })} />عکس اصلی بدون حذف پس‌زمینه</label>}
+          </div>}
+        </div>
+      ))}
+      <div className="bottombar"><button className="pill block" disabled={!ready.length || done < jobs.length} onClick={save}>{done < jobs.length ? 'کمی صبر کن…' : `افزودن ${fa(ready.length)} لباس به کمد`}</button></div>
+    </div>
+  );
+}
+
+/** Full-screen item page (v2): big product panel, brand, name, wear line, attributes, actions. */
+export function ItemPage({ g, close, edit, style, remove }: { g: Garment; close: () => void; edit: () => void; style: () => void; remove: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const cpw = g.price ? Math.round(g.price / Math.max(1, g.wearCount)) : 0;
+  return (
+    <div className="page item">
+      <div className="hero"><Pic g={g} />
+        <div className="herobar"><button className="ib round white" aria-label="بازگشت" onClick={close}><Icon n="back" /></button>
+          <div style={{ position: 'relative' }}><button className="ib round white" aria-label="بیشتر" onClick={() => setMenu((m) => !m)}><Icon n="more" /></button>
+            {menu && <div className="menu left"><button onClick={edit}><Icon n="pencil" s={16} />ویرایش</button><button className="danger" onClick={remove}><Icon n="trash" s={16} />حذف از کمد</button></div>}</div></div>
+      </div>
+      <div style={{ padding: '14px 2px 0' }}>
+        {g.brand && <p className="brandline">{g.brand}</p>}
+        <h1 style={{ fontSize: 21, margin: 0 }}>{g.name}</h1>
+        <p className="muted small" style={{ margin: '2px 0 8px' }}>
+          {g.wearCount ? `${fa(g.wearCount)} بار پوشیده` : 'هنوز نپوشیده'}{g.lastWorn ? ` · آخرین بار ${faDate(g.lastWorn, { day: 'numeric', month: 'long' })}` : ''}{cpw ? ` · ${fa(cpw.toLocaleString())} تومان هر بار` : ''}
+        </p>
+        {([['دسته', CATEGORIES[g.category]], ['رنگ', colorLabel(g.color)], ['فصل', SEASONS[g.season]], ['مناسبت', g.occasions.map((o) => OCCASIONS[o].label).join('، ')], ...(g.price ? [['قیمت خرید', `${fa(g.price.toLocaleString())} تومان`]] : [])] as [string, string][]).map(([a, b]) => (
+          <div key={a} className="attr"><span>{a}</span><span>{b}</span></div>))}
+        {g.sample && <p className="muted small" style={{ marginTop: 10 }}>این یک لباس نمونه است.</p>}
+      </div>
+      <div className="bottombar row"><button className="pill grow" onClick={style}><Icon n="spark" s={18} />استایل با این</button><button className="pill outline" onClick={edit}><Icon n="pencil" s={18} />ویرایش</button></div>
+    </div>
+  );
+}

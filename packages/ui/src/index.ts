@@ -1,8 +1,27 @@
-// Poosha design tokens shared by web (CSS variables) and mobile (StyleSheet). Final palette comes from M1 design approval.
+// Poosha design tokens shared by web (CSS variables) and mobile (StyleSheet). v2, approved in M1:
+// white ground, black ink and pills, light-grey product panels, blue only for selection ticks.
 export const color = {
-  bg: '#f6f3ee', card: '#fffdf9', ink: '#1d1b19', muted: '#8a837a', line: '#e8e2d8', soft: '#efe9df',
-  accent: '#1f2a44', accentInk: '#ffffff', gold: '#b08a4f', danger: '#b3261e', ok: '#2e7d5b', aiBg: '#ede7f7', aiInk: '#5b3f8c',
+  bg: '#ffffff', card: '#ffffff', ink: '#111111', muted: '#6f6f6f', line: '#e7e7e5', soft: '#f3f3f2', panel: '#f3f3f2',
+  accent: '#111111', accentInk: '#ffffff', gold: '#8a6d3b', danger: '#b3261e', ok: '#2e7d5b', aiBg: '#f3f3f2', aiInk: '#111111',
+  sel: '#2f5bea', sheet: '#1c1b1a', warn: '#b54708',
 } as const;
+/** Line icons (24x24 paths) used by web and mobile. */
+export const icons: Record<string, string> = {
+  home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z', closet: 'M8 4 4 6v4h3v10h10V10h3V6l-4-2c-1 2-7 2-8 0z',
+  stylist: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
+  discover: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',
+  plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', camera: 'M3 7h4l2-3h6l2 3h4v14H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', select: 'M4 4h16v16H4zM8 12l3 3 5-6', filter: 'M4 6h16M7 12h10M10 18h4',
+  chev: 'm6 9 6 6 6-6', back: 'm9 5 7 7-7 7', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12l5 5 9-10', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+  pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', heart: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
+  warn: 'M12 4 2 20h20zM12 10v4M12 17h.01', spark: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z',
+};
+/** Filled silhouettes per garment category, for items without a photo. */
+export const silhouettes: Record<string, string> = {
+  top: 'M8 3 3 6l-2 5 5 2 2-3v11h8V10l2 3 5-2-2-5-5-3c-1 3-7 3-8 0z', bottom: 'M6 2h12l1 20h-5l-2-12-2 12H5z',
+  dress: 'M9 2h6l-1 5 5 15H5l5-15z', layer: 'M8 2 2 6v16h6V9l4 4 4-4v13h6V6l-6-4-4 4z', shoes: 'M2 15c3 0 5-3 6-7h4c0 3 2 5 6 5 2 0 4 1 4 4v2H2z',
+  bag: 'M4 8h16l1 13H3zM8 8V5a4 4 0 0 1 8 0v3', accessory: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
+};
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 } as const;
 export const font = { family: 'Vazirmatn', size: { caption: 12, body: 15, title: 18, h2: 22, h1: 26, display: 32 }, weight: { regular: '400', medium: '600', bold: '700', black: '800' } } as const;
