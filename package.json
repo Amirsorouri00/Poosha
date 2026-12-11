@@ -1,0 +1,12 @@
+{
+  "name": "poosha",
+  "private": true,
+  "workspaces": ["packages/*", "apps/web", "apps/mobile"],
+  "scripts": {
+    "dev:web": "npm run dev -w @poosha/web",
+    "build:web": "npm run build -w @poosha/web",
+    "dev:mobile": "npm run start -w @poosha/mobile",
+    "dev:api": "cd apps/api && python3 -m uvicorn poosha_api.main:app --reload --port 8000",
+    "test": "node --test packages/core/test/*.test.mjs"
+  }
+}

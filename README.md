@@ -23,6 +23,29 @@ Open http://127.0.0.1:8765/ for the local closet. For separate signed-in storage
 
 P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156609002f12396f346d8c6765b742fbb5`. The device adapter and opt-in controls came from the published v5 source. The browser runtime is installed from the pinned npm package. Run `node --test tests/*.test.cjs` after building and `python3 tests/privacy_http.py` for the two-account deletion and isolation drill. Browser inference and physical-phone reopen remain pending.
 
+## Monorepo (P5 workspace)
+
+```
+packages/core   shared TypeScript: data model, Persian rules stylist, LLM prompt + ID validation, API client
+apps/web        Next.js 16 (static export), Persian RTL, local-first
+apps/mobile     Expo 58 / React Native, RTL, AsyncStorage, camera + gallery intake
+apps/api        FastAPI: accounts, closet sync, AI boundary to any OpenAI-compatible server
+poosha-app/     previous prototype, kept as reference
+```
+
+```sh
+npm install                      # all JS workspaces
+npm test                         # core stylist checks
+npm run dev:web                  # http://localhost:3000
+npm run dev:mobile               # Expo Go / simulator; set EXPO_PUBLIC_POOSHA_API for AI
+python3 -m venv apps/api/.venv && apps/api/.venv/bin/pip install -r apps/api/requirements.txt
+npm run dev:api                  # http://127.0.0.1:8000
+```
+
+Free AI: install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` (styling) and optionally `ollama pull qwen2.5vl:3b` (photo tagging, sent only with the user's consent). See `apps/api/.env.example`. Without a model server every client falls back to the labeled local rules stylist. Every model answer is validated in `@poosha/core`: invented, excluded or missing locked IDs are rejected.
+
+Verified 2026-12-11 (macOS, Node 26): core tests pass; web builds; mobile bundles for iOS (not run on a device); web smoke on a 375px viewport: add garment → save → reload → reopen, and a Persian work request with navy jacket + black shoes locked and jeans excluded returned three owned-ID looks. API register/status checked. Not run: a real LLM (no Ollama installed), photo tagging, Android/iOS devices, closet sync UI.
+
 ## Product, business, and technical roadmap
 
 | Phase / state | Product | Business | Technical exit gate |

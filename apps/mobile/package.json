@@ -1,0 +1,22 @@
+{
+  "name": "@poosha/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo start --ios",
+    "android": "expo start --android",
+    "web": "expo start --web"
+  },
+  "dependencies": {
+    "@poosha/core": "*",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "^58.1.2",
+    "expo-image-picker": "~58.0.10",
+    "expo-localization": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1"
+  }
+}

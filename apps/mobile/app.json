@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "پوشا",
+    "slug": "poosha",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#f6f3ee",
+    "ios": { "supportsTablet": false, "bundleIdentifier": "app.poosha", "infoPlist": { "NSCameraUsageDescription": "برای عکس گرفتن از لباس‌ها", "NSPhotoLibraryUsageDescription": "برای انتخاب عکس لباس‌ها" } },
+    "android": { "package": "app.poosha" },
+    "extra": { "supportsRTL": true, "forcesRTL": true },
+    "plugins": [["expo-localization", { "supportsRTL": true, "forcesRTL": true }]]
+  }
+}

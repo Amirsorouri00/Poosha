@@ -6,3 +6,9 @@ __pycache__/
 *.gguf
 poosha-preview.html
 /release-policy.json
+.next/
+out/
+.expo/
+dist/
+.venv/
+*.db
