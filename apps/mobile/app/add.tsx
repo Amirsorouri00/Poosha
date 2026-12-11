@@ -1,6 +1,6 @@
 // Dark "Add to closet" sheet (v2): several photos from the library, the camera, or manual entry.
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,7 +32,7 @@ export default function Add() {
   };
   const start = () => { pending.uris = uris; pending.seeds = undefined; router.replace('/review'); };
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' }}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' }}>
       <Pressable style={{ flex: 1 }} onPress={() => router.back()} accessibilityLabel="بستن" />
       <View style={{ backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 14, paddingBottom: 34, maxHeight: '86%' }}>
         <View style={{ width: 38, height: 5, borderRadius: 3, backgroundColor: '#ffffff40', alignSelf: 'center', marginBottom: 10 }} />
@@ -61,6 +61,6 @@ export default function Add() {
         </View></ScrollView>}
         {uris.length > 0 && <Pill kind="white" title={`پردازش ${fa(uris.length)} عکس`} onPress={start} style={{ marginTop: 14 }} />}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
