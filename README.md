@@ -31,9 +31,9 @@ The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundat
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
                      on-device photo cut-out, colour and category guess (@poosha/core/vision)
 packages/api-client  typed client: OTP sign-in, token refresh, media upload, offline-first sync, AI stylist
-packages/ui          v2 design tokens, line icons and garment silhouettes shared by web and mobile
-apps/web             Next.js 16 static export, Persian RTL, local-first, sign-in + sync in Profile
-apps/mobile          Expo 58 + expo-router: tabs Today / Closet / Stylist / Discover / Me, sign-in modal, sync
+packages/ui          v3 design tokens, line icons, dock tabs and drawn product-style garment illustrations
+apps/web             Next.js 16 static export and installable PWA (manifest, offline service worker), Persian RTL, local-first
+apps/mobile          Expo 58 + expo-router: dock Today / Discover / Stylist / Closet / Lookbook; profile and calendar from the header
 apps/api             FastAPI: email/phone OTP, Google sign-in, JWT + rotating refresh, /sync, /media, /ai
 infra/               docker-compose: Postgres (pgvector) and Redis
 poosha-app/          previous prototype, kept as reference
@@ -86,6 +86,26 @@ Limits:
 - This is classical image processing, not a learned model. It needs a plain, contrasting background. Real photos on busy backgrounds are refused rather than cut badly.
 - Category guesses come from the outline only and miss bags and accessories.
 - Not run: real camera photos, the phone app on a simulator or device, link and receipt import, and video scan.
+
+**v3 visual style, 2026-12-11** (from the user's reference Today screen)
+
+- Light-grey ground with white product cards.
+- Header: the date and a calendar button on one side, the پوشا / POOSHA wordmark in the centre, and the profile avatar on the other.
+- Today shows the look as a two-column product flat-lay. Actions: dislike, details, plan for today, save to lookbook, "another style", and "for a specific occasion".
+- A floating black dock (Today, Discover, a silver stylist orb, Closet, Lookbook) on web and mobile.
+- Sample items use drawn product-style illustrations, not stock photos. The user's own items show their cut-out photos.
+
+Checks run:
+
+- Web at 390 px: Today, swap, save, details, occasion picker, Lookbook, calendar and Closet all work.
+- PWA: the manifest loads and the service worker activates and caches the app shell.
+- Mobile: type-checks and bundles for iOS.
+
+Not run:
+
+- The offline reload; the preview pane could not hold the origin with the server stopped.
+- PWA install on a phone.
+- The phone app on a simulator or device. Its browser build fails on a React 19.3.0 vs 19.3.1 split in the workspace.
 
 ## Product, business, and technical roadmap
 

@@ -1,7 +1,8 @@
-// Poosha design tokens shared by web (CSS variables) and mobile (StyleSheet). v2, approved in M1:
-// white ground, black ink and pills, light-grey product panels, blue only for selection ticks.
+// Poosha design tokens shared by web (CSS variables) and mobile (StyleSheet). v3: light-grey ground, white
+// product cards, black ink and pills, a floating black dock with a silver stylist orb; blue only for selection ticks.
+export * from './art.ts';
 export const color = {
-  bg: '#ffffff', card: '#ffffff', ink: '#111111', muted: '#6f6f6f', line: '#e7e7e5', soft: '#f3f3f2', panel: '#f3f3f2',
+  bg: '#f1f1f0', card: '#ffffff', ink: '#111111', muted: '#6f6f6f', line: '#e7e7e5', soft: '#f3f3f2', panel: '#ffffff', dock: '#111111', dockMuted: '#9a9a9a',
   accent: '#111111', accentInk: '#ffffff', gold: '#8a6d3b', danger: '#b3261e', ok: '#2e7d5b', aiBg: '#f3f3f2', aiInk: '#111111',
   sel: '#2f5bea', sheet: '#1c1b1a', warn: '#b54708',
 } as const;
@@ -14,7 +15,9 @@ export const icons: Record<string, string> = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', select: 'M4 4h16v16H4zM8 12l3 3 5-6', filter: 'M4 6h16M7 12h10M10 18h4',
   chev: 'm6 9 6 6 6-6', back: 'm9 5 7 7-7 7', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12l5 5 9-10', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
   pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', heart: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
-  warn: 'M12 4 2 20h20zM12 10v4M12 17h.01', spark: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z',
+  warn: 'M12 4 2 20h20zM12 10v4M12 17h.01', bookmark: 'M6 3h12v18l-6-4-6 4z', cal: 'M4 5h16v16H4zM8 2v6m8-6v6M4 10h16',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z',
+  down: 'M10 15v4a3 3 0 0 0 3 3l4-9V2H6.7a2 2 0 0 0-2 1.7l-1.4 9A2 2 0 0 0 5.3 15zM17 2h3v11h-3', swap: 'M4 8h15l-4-4M20 16H5l4 4', spark: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z',
 };
 /** Filled silhouettes per garment category, for items without a photo. */
 export const silhouettes: Record<string, string> = {
@@ -26,9 +29,10 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 } as const;
 export const font = { family: 'Vazirmatn', size: { caption: 12, body: 15, title: 18, h2: 22, h1: 26, display: 32 }, weight: { regular: '400', medium: '600', bold: '700', black: '800' } } as const;
 export const shadow = { card: '0 1px 2px rgba(30,25,20,.05), 0 8px 24px rgba(30,25,20,.06)' } as const;
+/** Dock order (rendered right to left in RTL); the stylist sits in the middle as the orb. Profile is the header avatar. */
 export const tabs = [
-  { key: 'today', label: 'امروز' }, { key: 'closet', label: 'کمد' }, { key: 'stylist', label: 'استایلیست' },
-  { key: 'discover', label: 'کشف' }, { key: 'me', label: 'من' },
+  { key: 'today', label: 'امروز', icon: 'home' }, { key: 'discover', label: 'کشف', icon: 'bulb' }, { key: 'stylist', label: 'استایلیست', icon: 'orb' },
+  { key: 'closet', label: 'کمد', icon: 'closet' }, { key: 'lookbook', label: 'لوک‌بوک', icon: 'bookmark' },
 ] as const;
 /** CSS custom properties for the web app. */
 export const cssVars = (): string =>

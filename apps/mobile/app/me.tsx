@@ -1,10 +1,10 @@
 import { Alert, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { LookCard } from '../../src/ui';
+import { LookCard } from '../src/ui';
 import { clearSamples, fa, faDate, unsaveLook } from '@poosha/core';
-import { client, useStore } from '../../src/store';
-import { Btn, Screen, st } from '../../src/ui';
+import { client, useStore } from '../src/store';
+import { Btn, Screen, st } from '../src/ui';
 
 export default function Me() {
   const { s, up, byId, user, sync, status, lastSync } = useStore();
@@ -12,7 +12,7 @@ export default function Me() {
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
       <Screen>
-        <Text style={st.h1}>من</Text>
+        <View style={[st.row, { justifyContent: 'space-between' }]}><Text style={st.h1}>نمایه</Text><Text onPress={() => router.back()} style={{ fontSize: 22 }}>✕</Text></View>
         <View style={st.card}>
           {user ? (
             <>

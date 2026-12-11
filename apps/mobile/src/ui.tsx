@@ -1,13 +1,21 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, Path, RadialGradient, Stop, Circle, SvgXml } from 'react-native-svg';
 import { colorHex, type Garment, type Look } from '@poosha/core';
-import { color as C, icons, radius, silhouettes } from '@poosha/ui';
+import { artKind, color as C, garmentSvg, icons, radius } from '@poosha/ui';
 
 export { C };
 export const tap = () => Haptics.selectionAsync().catch(() => {});
 
+/** The silver stylist orb in the middle of the dock. */
+export const Orb = ({ s = 46, on }: { s?: number; on?: boolean }) => (
+  <Svg width={s} height={s} viewBox="0 0 46 46">
+    <Defs><RadialGradient id="o" cx="34%" cy="28%" r="75%"><Stop offset="0" stopColor="#fff" /><Stop offset="0.18" stopColor="#e6e6e6" /><Stop offset="0.48" stopColor="#a9a9a9" /><Stop offset="0.78" stopColor="#5c5c5c" /><Stop offset="1" stopColor="#2b2b2b" /></RadialGradient></Defs>
+    {on && <Circle cx={23} cy={23} r={22.5} fill="none" stroke="#ffffff55" strokeWidth={1} />}
+    <Circle cx={23} cy={23} r={21} fill="url(#o)" />
+  </Svg>
+);
 export const Icon = ({ n, s = 22, c = C.ink, w = 1.6 }: { n: string; s?: number; c?: string; w?: number }) => (
   <Svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round"><Path d={icons[n]} /></Svg>
 );
@@ -19,9 +27,7 @@ export function Pic({ g, w = 80, h, bg = C.panel, radius: r = 0 }: { g?: Partial
   const box = { width: w, height: H, backgroundColor: bg, borderRadius: r, alignItems: 'center' as const, justifyContent: 'center' as const, overflow: 'hidden' as const };
   if (!g) return <View style={box} />;
   if (g.image) return <View style={box}><Image source={{ uri: g.image }} style={{ width: '88%', height: '88%' }} contentFit="contain" transition={150} /></View>;
-  const hex = colorHex(g.color ?? 'grey');
-  const light = ['#f7f6f2', '#eee4d0', '#d8c3a5', '#e8a0b4', '#e5b83b'].includes(hex);
-  return <View style={box}><Svg width="58%" height="58%" viewBox="0 0 24 24"><Path d={silhouettes[g.category ?? 'top']} fill={hex} stroke={light ? '#00000033' : 'none'} strokeWidth={0.5} /></Svg></View>;
+  return <View style={box}><SvgXml xml={garmentSvg(artKind(g.name ?? '', g.category ?? 'top'), colorHex(g.color ?? 'grey'))} width="84%" height="84%" /></View>;
 }
 export const Pill = ({ title, onPress, kind = 'black', icon, disabled, small, style }: { title: string; onPress: () => void; kind?: 'black' | 'white' | 'outline' | 'ghostdark'; icon?: string; disabled?: boolean; small?: boolean; style?: object }) => {
   const fg = kind === 'black' || kind === 'ghostdark' ? '#fff' : C.ink;
@@ -61,7 +67,7 @@ export function LookCard({ look, byId, children }: { look: Look; byId: (id: stri
   );
 }
 export const Screen = ({ children }: { children: React.ReactNode }) => (
-  <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 18, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+  <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 130 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
 );
 
 export const st = StyleSheet.create({
@@ -72,7 +78,7 @@ export const st = StyleSheet.create({
   label: { color: C.muted, marginTop: 16, marginBottom: 6, textAlign: 'left' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  card: { backgroundColor: C.card, borderRadius: radius.lg, padding: 16, marginVertical: 8, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  card: { backgroundColor: C.card, padding: 16, marginVertical: 8 },
   chip: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 999, backgroundColor: C.soft, marginEnd: 6 },
   pill: { height: 48, paddingHorizontal: 22, borderRadius: 999, backgroundColor: C.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btn: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: radius.pill, backgroundColor: C.accent, alignItems: 'center' },

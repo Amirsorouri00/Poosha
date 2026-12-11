@@ -8,11 +8,11 @@ import {
 import { clientFor, useAccount, type SyncStatus } from './api';
 import { Icon, Pic, Sheet, resize } from './kit';
 import { AddSheet, Closet, ItemPage, Review } from './closet';
+import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
 import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
 const API_KEY = 'poosha.api';
-type Tab = 'today' | 'closet' | 'stylist' | 'looks' | 'plan';
 
 // ---------- app ----------
 export default function Poosha() {
@@ -50,23 +50,17 @@ export default function Poosha() {
 
   return (
     <div className="shell">
-      <div className="topbar">
-        <div className="brand">پوشا<small>{faDate(today())}</small></div>
-        <button className="avatar" onClick={() => setProfile(true)} aria-label="نمایه">{(s.profile.name || 'پ')[0]}</button>
-      </div>
+      <Header name={s.profile.name} onDate={() => setTab('plan')} onAvatar={() => setProfile(true)} />
 
-      {tab === 'today' && <Today s={s} up={up} byId={byId} go={setTab} api={api} />}
+      {tab === 'today' && <Today s={s} up={up} byId={byId} go={setTab} />}
+      {tab === 'discover' && <Discover />}
       {tab === 'closet' && <Closet s={s} open={setView} onAdd={() => setAdding(true)} up={up} />}
       {tab === 'stylist' && <Stylist s={s} up={up} byId={byId} api={api} ai={ai} locks={locks} setLocks={setLocks} />}
-      {tab === 'looks' && <Looks s={s} up={up} byId={byId} go={setTab} />}
+      {tab === 'lookbook' && <Looks s={s} up={up} byId={byId} go={setTab} />}
       {tab === 'plan' && <Plan s={s} up={up} byId={byId} />}
 
 
-      <nav className="tabbar"><div className="in">
-        {([['today', 'امروز'], ['closet', 'کمد'], ['stylist', 'استایلیست'], ['looks', 'استایل‌ها'], ['plan', 'تقویم']] as [Tab, string][]).map(([k, l]) => (
-          <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}><Icon n={k} />{l}</button>
-        ))}
-      </div></nav>
+      <Dock tab={tab} go={setTab} />
 
       {view && <ItemPage g={s.wardrobe.find((g) => g.id === view.id) ?? view} close={() => setView(null)} style={() => styleWith(view.id)} edit={() => { setEdit(view); setView(null); }}
         remove={() => { if (confirm('این لباس از کمد و استایل‌ها حذف شود؟')) { up((x) => removeGarment(x, view.id), 'حذف شد'); setView(null); } }} />}
@@ -87,54 +81,10 @@ function LookCard({ look, byId, actions, compact }: { look: Look; byId: ById; ac
     <div className="card" style={{ marginBottom: 12 }}>
       <div className="row"><div className="look-title grow">{look.title}</div>
         <span className={'src' + (look.source === 'ai' ? ' ai' : '')}>{look.source === 'ai' ? 'هوش مصنوعی' : look.source === 'rules' ? 'قواعد محلی' : 'دستی'}</span></div>
-      <div className="outfit">{look.ids.map((id) => { const g = byId(id); return g ? <div key={id}><Pic g={g} /><div className="lbl">{g.name}</div></div> : null; })}</div>
+      <FlatLay ids={look.ids} byId={byId} compact />
       {!compact && look.reason && <p className="reason">{look.reason}</p>}
       {actions && <div className="row wrap" style={{ marginTop: 12 }}>{actions}</div>}
     </div>
-  );
-}
-
-// ---------- Today ----------
-function Today({ s, up, byId, go, api }: { s: State; up: Up; byId: ById; go: (t: Tab) => void; api: string }) {
-  const [occ, setOcc] = useState<Occasion>('daily');
-  const [variant, setVariant] = useState(0);
-  const planned = s.plan.find((p) => p.date === today());
-  const res = useMemo(() => styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 3), [s.wardrobe, occ]);
-  const look: Look | null = planned ? { id: planned.id, ids: planned.ids, title: planned.title, occasion: occ, source: 'manual', createdAt: today() } : res.ok ? res.looks[variant % res.looks.length] : null;
-  const st = stats(s);
-  const upcoming = s.plan.filter((p) => p.date > today()).slice(0, 3);
-  void api;
-  return (
-    <>
-      <h1>{s.profile.name ? `سلام ${s.profile.name}` : 'سلام'} 👋</h1>
-      <p className="muted" style={{ marginTop: 0 }}>امروز چه می‌پوشی؟</p>
-      {!planned && <div className="chips">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => (
-        <button key={o} className={'chip' + (o === occ ? ' on' : '')} onClick={() => { setOcc(o); setVariant(0); }}>{OCCASIONS[o].emoji} {OCCASIONS[o].label}</button>))}</div>}
-      {look ? (
-        <LookCard look={look} byId={byId} actions={<>
-          {planned?.worn ? <span className="src ai">✓ امروز پوشیدی</span> : <button className="btn" onClick={() => up((x) => markWorn(x, look.ids), 'ثبت شد · پوشیدنی‌ها به‌روز شد')}>پوشیدمش</button>}
-          {!planned && <button className="btn ghost" onClick={() => setVariant((v) => v + 1)}>پیشنهاد دیگر</button>}
-          <button className="btn line" onClick={() => up((x) => saveLook(x, look), 'در استایل‌ها ذخیره شد')}>ذخیره</button>
-        </>} />
-      ) : (
-        <div className="notice">{!res.ok ? res.reason : ''} <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => go('closet')}>افزودن لباس</button></div>
-      )}
-      <h2>کمد من <small><button onClick={() => go('closet')}>همه ←</button></small></h2>
-      <div className="card row">
-        <div className="stat"><b>{fa(st.total)}</b><span>لباس</span></div>
-        <div className="stat"><b>{fa(s.saved.length)}</b><span>استایل ذخیره</span></div>
-        <div className="stat"><b>{fa(st.worn)}</b><span>روز ثبت‌شده</span></div>
-        <div className="stat"><b>{fa(st.never.length)}</b><span>هنوز نپوشیده</span></div>
-      </div>
-      {st.never.length > 0 && <>
-        <h2>دوباره کشفشان کن <small>نپوشیده</small></h2>
-        <div className="grid">{st.never.slice(0, 3).map((g) => <div key={g.id} className="tile"><Pic g={g} /><div className="cap">{g.name}</div></div>)}</div>
-      </>}
-      {upcoming.length > 0 && <>
-        <h2>برنامه‌ی پیش رو <small><button onClick={() => go('plan')}>تقویم ←</button></small></h2>
-        <div className="card">{upcoming.map((p) => <div key={p.id} className="day"><div className="d"><b>{faDate(p.date, { day: 'numeric' })}</b><span>{faDate(p.date, { weekday: 'short' })}</span></div><div className="grow">{p.title}</div><div className="mini">{p.ids.slice(0, 4).map((id) => <Pic key={id} g={byId(id)} />)}</div></div>)}</div>
-      </>}
-    </>
   );
 }
 
@@ -246,7 +196,7 @@ function Looks({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab)
   const [date, setDate] = useState(today());
   return (
     <>
-      <h1>استایل‌ها</h1>
+      <h1>لوک‌بوک</h1>
       <p className="muted" style={{ marginTop: 0 }}>{fa(s.saved.length)} استایل ذخیره‌شده</p>
       {s.saved.length ? s.saved.map((l) => <LookCard key={l.id} look={l} byId={byId} compact actions={<>
         <input type="date" className="input" dir="ltr" style={{ width: 150, padding: 8 }} value={date} onChange={(e) => setDate(e.target.value)} />

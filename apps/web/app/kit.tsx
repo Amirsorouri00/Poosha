@@ -1,10 +1,12 @@
 'use client';
 // Shared web UI pieces: icons, garment picture, sheet, and on-device photo processing.
 import { useEffect } from 'react';
-import { colorHex, type Category, type Garment } from '@poosha/core';
+import { colorHex, type Garment } from '@poosha/core';
 import { analyze, type Analysis } from '@poosha/core/vision';
+import { artKind, garmentSvg, icons, svgDataUri } from '@poosha/ui';
 
 export const P: Record<string, string> = {
+  ...icons,
   today: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z', closet: 'M8 4 4 6v4h3v10h10V10h3V6l-4-2c-1 2-7 2-8 0z',
   stylist: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
   looks: 'M6 3h12v18l-6-4-6 4z', plan: 'M4 5h16v16H4zM8 2v6m8-6v6M4 10h16', plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18',
@@ -17,23 +19,12 @@ export const P: Record<string, string> = {
 export const Icon = ({ n, s = 22, w = 1.6 }: { n: string; s?: number; w?: number }) => (
   <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>
 );
-const SIL: Record<Category, string> = {
-  top: 'M8 3 3 6l-2 5 5 2 2-3v11h8V10l2 3 5-2-2-5-5-3c-1 3-7 3-8 0z', bottom: 'M6 2h12l1 20h-5l-2-12-2 12H5z',
-  dress: 'M9 2h6l-1 5 5 15H5l5-15z', layer: 'M8 2 2 6v16h6V9l4 4 4-4v13h6V6l-6-4-4 4z', shoes: 'M2 15c3 0 5-3 6-7h4c0 3 2 5 6 5 2 0 4 1 4 4v2H2z',
-  bag: 'M4 8h16l1 13H3zM8 8V5a4 4 0 0 1 8 0v3', accessory: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
-};
-
 /** Garment on a light-grey panel: the cut-out photo when there is one, else a silhouette in its colour. */
 export function Pic({ g, className = '' }: { g?: Partial<Garment>; className?: string }) {
   if (!g) return <div className={'pic ' + className} />;
   if (g.image) return <div className={'pic ' + className}><img src={g.image} alt={g.name ?? ''} /></div>;
-  const hex = colorHex(g.color ?? 'grey');
-  const light = ['#f7f6f2', '#eee4d0', '#d8c3a5', '#e8a0b4', '#e5b83b'].includes(hex);
-  return (
-    <div className={'pic ' + className} role="img" aria-label={g.name}>
-      <svg className="sil" viewBox="0 0 24 24"><path d={SIL[g.category ?? 'top']} fill={hex} stroke={light ? '#00000033' : 'none'} strokeWidth={0.5} /></svg>
-    </div>
-  );
+  const src = svgDataUri(garmentSvg(artKind(g.name ?? '', g.category ?? 'top'), colorHex(g.color ?? 'grey')));
+  return <div className={'pic art ' + className}><img src={src} alt={g.name ?? ''} /></div>;
 }
 
 export function Sheet({ close, children, dark }: { close: () => void; children: React.ReactNode; dark?: boolean }) {
