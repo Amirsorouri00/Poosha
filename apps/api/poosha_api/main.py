@@ -10,7 +10,9 @@ from .db import Media, Session, init, new_id
 
 init()
 app = FastAPI(title="Poosha API", version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=C.CORS, allow_methods=["*"], allow_headers=["*"])
+# Dev also accepts any localhost / LAN port (Next.js falls back to 3001+ when 3000 is busy; Expo web uses 8081).
+app.add_middleware(CORSMiddleware, allow_origins=C.CORS, allow_methods=["*"], allow_headers=["*"],
+                   allow_origin_regex=r"^http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|172\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+):\d+$" if C.DEV else None)
 app.include_router(auth.router)
 app.include_router(sync.router)
 app.include_router(ai.router)
