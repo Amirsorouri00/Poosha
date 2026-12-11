@@ -3,7 +3,9 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 import { analyze } from '@poosha/core/vision';
-import type { Category } from '@poosha/core';
+import { File, Paths } from 'expo-file-system';
+import { parseProductPage } from '@poosha/core/product';
+import type { Category, Garment } from '@poosha/core';
 
 export interface Processed {
   photo: string; cutout: string | null;
@@ -28,4 +30,29 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
 }
 
 /** Photos picked in the add sheet, handed to the review screen. */
-export const pending: { uris: string[] } = { uris: [] };
+export const pending: { uris: string[]; seeds?: Partial<Garment>[] } = { uris: [] };
+
+/**
+ * Product link → the shop's own page read on this phone (no Poosha server needed) → product photo saved to
+ * the app cache → the usual on-device cut-out in review. Name, brand, category and colour come from the page;
+ * prices and stock are ignored.
+ */
+export async function importFromLink(url: string, signal?: AbortSignal): Promise<{ uri: string; seed: Partial<Garment> }> {
+  const u = url.trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(u)) throw new Error('لینک باید با http یا https شروع شود.');
+  let r: Response;
+  try { r = await fetch(u, { headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'fa,en;q=0.8' }, signal }); }
+  catch { throw new Error('صفحه باز نشد. اینترنت و لینک را بررسی کن.'); }
+  if (!r.ok) throw new Error(`فروشگاه پاسخ نداد (${r.status}).`);
+  if (!/html|xml/i.test(r.headers.get('content-type') ?? 'text/html')) throw new Error('این لینک صفحه‌ی محصول نیست.');
+  const p = parseProductPage((await r.text()).slice(0, 1_500_000), r.url || u);
+  if (!p.ok || !p.image) throw new Error(p.reason ?? 'عکس محصول پیدا نشد.');
+  const ext = /\.(png|webp|jpe?g)(\?|$)/i.exec(p.image)?.[1]?.toLowerCase().replace('jpeg', 'jpg') ?? 'jpg';
+  let file: File;
+  try { file = await File.downloadFileAsync(p.image, new File(Paths.cache, `link-${Date.now()}.${ext}`), { idempotent: true, signal }); }
+  catch { throw new Error('عکس محصول دانلود نشد.'); }
+  const seed: Partial<Garment> = { name: p.name || undefined, brand: p.brand, notes: p.host ? `از ${p.host}` : undefined };
+  if (p.category) seed.category = p.category;
+  if (p.color) seed.color = p.color;
+  return { uri: file.uri, seed };
+}

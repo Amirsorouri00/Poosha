@@ -8,6 +8,7 @@ import {
 import { clientFor, useAccount, type SyncStatus } from './api';
 import { Icon, Pic, Sheet, resize } from './kit';
 import { AddSheet, Closet, ItemPage, Review } from './closet';
+import { parseProductPage } from '@poosha/core/product';
 import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
 import type { User } from '@poosha/api-client';
 
@@ -26,7 +27,7 @@ export default function Poosha() {
   const [ai, setAi] = useState<{ text: boolean; vision: boolean; model?: string }>({ text: false, vision: false });
   const [locks, setLocks] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
-  const [queue, setQueue] = useState<File[] | null>(null);
+  const [queue, setQueue] = useState<{ files: File[]; seeds?: Partial<Garment>[] } | null>(null);
 
   useEffect(() => {
     let raw: unknown = null;
@@ -46,6 +47,19 @@ export default function Poosha() {
   if (!s) return <div className="shell" />;
   const up = (f: (x: State) => State, msg?: string) => { setS((x) => (x ? f(x) : x)); if (msg) setToast(msg); };
   const byId = (id: string) => s.wardrobe.find((g) => g.id === id);
+  // Product link → page text and image through the user's Poosha server → on-device cut-out → review.
+  const fromLink = async (url: string) => {
+    const c = clientFor(api);
+    const page = await c.importLink.page(url);
+    const p = parseProductPage(page.html, page.url);
+    if (!p.ok || !p.image) throw new Error(p.reason ?? 'عکس محصول پیدا نشد.');
+    const blob = await (await fetch((await c.importLink.image(p.image)).dataUrl)).blob();
+    const seed: Partial<Garment> = { name: p.name || undefined, brand: p.brand, notes: p.host ? `از ${p.host}` : undefined };
+    if (p.category) seed.category = p.category;
+    if (p.color) seed.color = p.color;
+    setAdding(false);
+    setQueue({ files: [new File([blob], 'product.' + (blob.type.split('/')[1] || 'jpg'), { type: blob.type })], seeds: [seed] });
+  };
   const styleWith = (id: string) => { setLocks([id]); setView(null); setTab('stylist'); };
 
   return (
@@ -64,8 +78,8 @@ export default function Poosha() {
 
       {view && <ItemPage g={s.wardrobe.find((g) => g.id === view.id) ?? view} close={() => setView(null)} style={() => styleWith(view.id)} edit={() => { setEdit(view); setView(null); }}
         remove={() => { if (confirm('این لباس از کمد و استایل‌ها حذف شود؟')) { up((x) => removeGarment(x, view.id), 'حذف شد'); setView(null); } }} />}
-      {adding && <AddSheet close={() => setAdding(false)} manual={() => { setAdding(false); setEdit({}); }} start={(f) => { setAdding(false); setQueue(f); }} />}
-      {queue && <Review files={queue} close={() => setQueue(null)} up={up} api={api} vision={ai.vision} />}
+      {adding && <AddSheet close={() => setAdding(false)} manual={() => { setAdding(false); setEdit({}); }} link={api && account.user ? fromLink : null} start={(f) => { setAdding(false); setQueue({ files: f }); }} />}
+      {queue && <Review files={queue.files} seeds={queue.seeds} close={() => setQueue(null)} up={up} api={api} vision={ai.vision} />}
       {edit && <Editor g={edit} api={api} vision={ai.vision} close={() => setEdit(null)} save={(g) => { up((x) => upsertGarment(x, g as Garment), g.id ? 'ذخیره شد' : 'به کمد اضافه شد'); setEdit(null); }} />}
       {profile && <Profile s={s} up={up} close={() => setProfile(false)} api={api} setApi={(v) => { localStorage.setItem(API_KEY, v); setApi(v); }} ai={ai} account={account} />}
       {toast && <div className="toast">{toast}</div>}

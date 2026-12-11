@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved) and the first M2 slice are done.** Next: the rest of M2 (link and receipt import, video scan, a model-based Prettify), then M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and two M2 slices (on-device intake, product-link import) are done.** Next: the rest of M2 (video scan, receipt import, a model-based Prettify), then M3.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -105,7 +105,30 @@ Not run:
 
 - The offline reload; the preview pane could not hold the origin with the server stopped.
 - PWA install on a phone.
-- The phone app on a simulator or device. Its browser build fails on a React 19.3.0 vs 19.3.1 split in the workspace.
+- The phone app's browser build fails on a React 19.3.0 vs 19.3.1 split in the workspace. The app itself was later checked by the user on an iPhone in Expo Go (Today, dock, closet, add flow).
+
+**M2 product-link import, 2026-12-11**
+
+- Paste a shop's product link in the add sheet. Poosha reads the page's own schema.org Product data (then Open Graph tags): name, brand, product photo, and category and colour when the page names them. The photo then goes through the usual on-device cut-out and review.
+- Prices and stock are never read or stored. Category and colour are a guess the user confirms in review; when the page names neither, the photo analysis fills them.
+- Phone: the page and photo are fetched on the phone itself; no Poosha server or account is needed.
+- Web: browsers cannot read other sites' pages, so the signed-in user's Poosha server fetches them (`POST /import/page`, `POST /import/image`). It allows http(s) only, on ports 80, 443, 8080 and 8443, and refuses any host that resolves to a non-public address (loopback, private, link-local, metadata). Redirects are followed by hand and re-checked. Pages are capped at 1.5 MB, images at 8 MB, with a 10 s timeout and no cookies. Not covered: DNS rebinding between the check and the connection, and per-user rate limits. `POOSHA_IMPORT_ALLOW_PRIVATE=1` lifts the address check for local testing; it is ignored unless `POOSHA_DEV` is on.
+- The parser is `@poosha/core/product`.
+
+Checks run:
+
+- `npm test`: 9 pass, including 4 parser tests on synthetic pages: JSON-LD, `@graph`, ProductGroup, Open Graph, Persian whole-word categories, colour words, no-image failure.
+- API guards via FastAPI TestClient: loopback, `localhost`, 169.254.169.254, 10.x, `[::1]`, IPv4-mapped IPv6, ftp, credentials in the URL and port 22 are refused with 400; no sign-in gives 401; an HTML page sent as an image gives 415.
+- Web at 390 px against a local synthetic shop page (with a sample-brand navy blazer), signed in with a dev test code:
+  - The item reached review named «کت تک پشمی» with its brand, as a navy layer, and was cut out.
+  - After saving and reloading it was still there, with a source note and no price.
+  - A page with no image and a 404 both show a Persian message.
+- Mobile: type-checks and bundles for iOS.
+
+Not run:
+
+- Real shop pages.
+- The phone flow on a device.
 
 ## Product, business, and technical roadmap
 

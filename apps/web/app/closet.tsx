@@ -80,8 +80,17 @@ export function Closet({ s, open, onAdd, up }: { s: State; open: (g: Garment) =>
 }
 
 /** Dark "Add to closet" sheet: pick several photos or take one; manual entry for items without a photo. */
-export function AddSheet({ close, start, manual }: { close: () => void; start: (files: File[]) => void; manual: () => void }) {
+export function AddSheet({ close, start, manual, link }: { close: () => void; start: (files: File[]) => void; manual: () => void; link: ((url: string) => Promise<void>) | null }) {
   const [files, setFiles] = useState<File[]>([]);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const fromLink = async () => {
+    if (!link || !url.trim()) return;
+    setBusy(true); setErr('');
+    try { await link(url.trim()); } catch (e) { setErr(e instanceof Error && e.message ? e.message : 'این لینک خوانده نشد.'); } finally { setBusy(false); }
+  };
   const [urls, setUrls] = useState<string[]>([]);
   const lib = useRef<HTMLInputElement>(null), cam = useRef<HTMLInputElement>(null);
   useEffect(() => { const u = files.map((f) => URL.createObjectURL(f)); setUrls(u); return () => u.forEach((x) => URL.revokeObjectURL(x)); }, [files]);
@@ -93,8 +102,16 @@ export function AddSheet({ close, start, manual }: { close: () => void; start: (
       <div className="sources">
         <button onClick={() => lib.current?.click()}><Icon n="image" />عکس‌ها</button>
         <button onClick={() => cam.current?.click()}><Icon n="camera" />دوربین</button>
+        <button onClick={() => setLinkOpen((o) => !o)} aria-expanded={linkOpen}><Icon n="link" />لینک فروشگاه</button>
         <button onClick={manual}><Icon n="pencil" />دستی</button>
       </div>
+      {linkOpen && (link ? (
+        <form className="linkform" onSubmit={(e) => { e.preventDefault(); fromLink(); }}>
+          <input dir="ltr" type="url" inputMode="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="لینک صفحه‌ی محصول" autoFocus />
+          <button className="pill white" disabled={busy || !url.trim()}>{busy ? 'در حال خواندن…' : 'بخوان'}</button>
+          <p className="hint">{err || 'نام، برند و عکس را از خود صفحه‌ی محصول می‌خوانیم؛ قیمت و موجودی خوانده نمی‌شود. پیش از افزودن، همه را بررسی می‌کنی.'}</p>
+        </form>
+      ) : <p className="hint">برای افزودن از لینک در نسخه‌ی وب، در نمایه وارد حساب شو (مرورگر نمی‌تواند صفحه‌ی فروشگاه‌ها را مستقیم بخواند). در اپ گوشی بدون ورود هم کار می‌کند.</p>)}
       <input ref={lib} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
       <p className="hint">{files.length ? `${fa(files.length)} عکس انتخاب شده. پوشا روی همین دستگاه پس‌زمینه را حذف می‌کند و دسته و رنگ را حدس می‌زند؛ عکسی جایی فرستاده نمی‌شود.` : 'هر لباس را جدا، روی یک سطح ساده، عکس بگیر. می‌توانی چند عکس را با هم انتخاب کنی.'}</p>
@@ -105,11 +122,11 @@ export function AddSheet({ close, start, manual }: { close: () => void; start: (
   );
 }
 
-type Job = { id: string; file: File; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; error?: string; open?: boolean };
+type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; error?: string; open?: boolean };
 
 /** Processing queue + review: every item is checked by the user before it enters the closet. */
-export function Review({ files, close, up, api, vision }: { files: File[]; close: () => void; up: Up; api: string; vision: boolean }) {
-  const [jobs, setJobs] = useState<Job[]>(() => files.map((f, i) => ({ id: `${Date.now()}-${i}`, file: f, status: 'queued', draft: {} })));
+export function Review({ files, seeds, close, up, api, vision }: { files: File[]; seeds?: Partial<Garment>[]; close: () => void; up: Up; api: string; vision: boolean }) {
+  const [jobs, setJobs] = useState<Job[]>(() => files.map((f, i) => ({ id: `${Date.now()}-${i}`, file: f, seed: seeds?.[i], status: 'queued', draft: {} })));
   const [consent, setConsent] = useState(false);
   const patch = (id: string, p: Partial<Job> | ((j: Job) => Partial<Job>)) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...(typeof p === 'function' ? p(j) : p) } : j)));
   useEffect(() => {
@@ -122,7 +139,7 @@ export function Review({ files, close, up, api, vision }: { files: File[]; close
         try {
           const out = await processPhoto(j.file);
           const a = out.analysis;
-          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'] } });
+          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
         } catch { patch(j.id, { status: 'error', error: 'این عکس باز نشد.' }); }
       }
     })();
@@ -143,7 +160,7 @@ export function Review({ files, close, up, api, vision }: { files: File[]; close
   const save = () => {
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
       name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'), category: j.draft.category ?? 'top', color: j.draft.color ?? 'black',
-      occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand,
+      occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand, notes: j.draft.notes,
       image: j.useOriginal || !j.out?.cutout ? j.out?.photo : j.out.cutout,
     }), s), `${fa(ready.length)} لباس به کمد اضافه شد`);
     close();
@@ -152,7 +169,7 @@ export function Review({ files, close, up, api, vision }: { files: File[]; close
     <div className="page">
       <div className="pagehead"><button className="ib" aria-label="بستن" onClick={close}><Icon n="close" /></button><b>لباس‌های جدید</b><span style={{ width: 40 }} /></div>
       <h1 style={{ fontSize: 22 }}>{done < jobs.length ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}` : `${fa(ready.length)} لباس آماده است`}</h1>
-      <p className="muted" style={{ marginTop: 2, fontSize: 13.5 }}>پس‌زمینه روی همین دستگاه حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.</p>
+      <p className="muted" style={{ marginTop: 2, fontSize: 13.5 }}>{seeds?.length ? 'نام، برند، دسته و رنگ از صفحه‌ی محصول خوانده شد و پس‌زمینه‌ی عکس روی همین دستگاه حذف شد. پیش از افزودن نگاهشان کن.' : 'پس‌زمینه روی همین دستگاه حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.'}</p>
       <div className="progress"><i style={{ width: `${(done / jobs.length) * 100}%` }} /></div>
       {vision && api && <label className="row consent"><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); if (e.target.checked) refine(); }} disabled={done < jobs.length} />
         دقیق‌تر کن: عکس‌ها برای تشخیص به سرور پوشای خودم فرستاده شوند</label>}

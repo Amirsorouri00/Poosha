@@ -9,11 +9,12 @@ import { pending, processPhoto, type Processed } from '../src/intake';
 import { useStore } from '../src/store';
 import { C, Chip, Icon, IconBtn, Pic, Pill } from '../src/ui';
 
-type Job = { id: string; uri: string; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; open?: boolean };
+type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; open?: boolean };
 
 export default function Review() {
   const { up } = useStore();
-  const [jobs, setJobs] = useState<Job[]>(() => pending.uris.map((uri, i) => ({ id: `${Date.now()}-${i}`, uri, status: 'queued', draft: {} })));
+  const [seeds] = useState(() => pending.seeds);
+  const [jobs, setJobs] = useState<Job[]>(() => pending.uris.map((uri, i) => ({ id: `${Date.now()}-${i}`, uri, seed: pending.seeds?.[i], status: 'queued', draft: {} })));
   const patch = (id: string, p: Partial<Job> | ((j: Job) => Partial<Job>)) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...(typeof p === 'function' ? p(j) : p) } : j)));
   useEffect(() => {
     let stop = false;
@@ -25,7 +26,7 @@ export default function Review() {
         try {
           const out = await processPhoto(j.uri);
           const a = out.analysis;
-          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'] } });
+          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
         } catch { patch(j.id, { status: 'error' }); }
       }
     })();
@@ -37,10 +38,10 @@ export default function Review() {
   const save = () => {
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
       name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'), category: j.draft.category ?? 'top', color: j.draft.color ?? 'black',
-      occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all',
+      occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand, notes: j.draft.notes,
       image: j.useOriginal || !j.out?.cutout ? j.out?.photo : j.out.cutout,
     }), s));
-    pending.uris = [];
+    pending.uris = []; pending.seeds = undefined;
     router.back();
   };
   return (
@@ -50,7 +51,7 @@ export default function Review() {
       </View>
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
         <Text style={{ fontSize: 22, fontWeight: '700', textAlign: 'left' }}>{done < jobs.length ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}` : `${fa(ready.length)} لباس آماده است`}</Text>
-        <Text style={{ color: C.muted, fontSize: 13.5, marginTop: 2, textAlign: 'left' }}>پس‌زمینه روی همین گوشی حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.</Text>
+        <Text style={{ color: C.muted, fontSize: 13.5, marginTop: 2, textAlign: 'left' }}>{seeds?.length ? 'نام، برند، دسته و رنگ از صفحه‌ی محصول خوانده شد و پس‌زمینه‌ی عکس روی همین گوشی حذف شد. پیش از افزودن نگاهشان کن.' : 'پس‌زمینه روی همین گوشی حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.'}</Text>
         <View style={{ height: 3, backgroundColor: C.soft, borderRadius: 2, marginVertical: 10, overflow: 'hidden' }}><View style={{ height: 3, width: `${(done / Math.max(1, jobs.length)) * 100}%`, backgroundColor: C.ink }} /></View>
         {jobs.map((j) => {
           const a = j.out?.analysis;

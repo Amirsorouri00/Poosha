@@ -88,6 +88,11 @@ export function createClient(baseUrl: string, kv: KV) {
       deleteAccount: async () => { await call('/account', undefined, { method: 'DELETE' }); await setSession(null); },
     },
     uploadImage,
+    /** Product-link import for the web (browsers cannot read shop pages). Signed-in only; the server refuses private addresses. */
+    importLink: {
+      page: (url: string) => call<{ url: string; html: string }>('/import/page', { url }),
+      image: (url: string) => call<{ dataUrl: string }>('/import/image', { url }),
+    },
     ai: {
       status: () => call<AiStatus>('/ai/status', undefined, {}, false),
       /** AI looks when the server has a model and the user is signed in; otherwise the labeled local rules stylist. */
