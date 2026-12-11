@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and two M2 slices (on-device intake, product-link import) are done.** Next: the rest of M2 (video scan, receipt import, a model-based Prettify), then M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and three M2 slices (on-device intake, product-link import, closet video scan) are done.** Next: the rest of M2 (receipt import, a model-based Prettify), then M3.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -128,7 +128,27 @@ Checks run:
 Not run:
 
 - Real shop pages.
-- The phone flow on a device.
+- The phone flow on a device. Later, the user checked on an iPhone that the add sheet stays above the keyboard.
+
+**M2 closet video scan, 2026-12-11**
+
+- Film the closet and hold each garment up for about two seconds. Poosha samples 2 frames per second (at most 120) and analyses each on the device.
+- It skips frames with no clear garment or a garment cut off at the edge. It groups frames of the same garment by category, shape, aspect and colour (a garment shown again later joins its earlier group), and sends the sharpest, most confident frame of each group to the usual review.
+- A short, similar-coloured group in the middle of another garment's continuous run is dropped as a misread (for example motion blur).
+- Web reads frames with a video element and canvas. The phone uses expo-video-thumbnails. Nothing is uploaded. The logic is `@poosha/core/scan`.
+
+Checks run:
+
+- `npm test`: 12 pass, including 3 scan tests.
+  - Synthetic 42-frame "video": 6 showings of 5 garments, with empty frames, garments entering cut off, and blurred frames. All 5 garments are found; the blazer shown twice is one group; empty and cut-off frames are skipped; the blurred frame is never chosen.
+  - A grouping regression test: a garment shown at the start and the end must not hide the ones in between. The first browser run caught this bug.
+- Web at 390 px: a WebM recorded in the browser from drawn garments (jacket, jeans, dress, then the jacket again; 14 s). It was scanned in about 9 s, and review showed 3 items with the right categories and colours. Nothing was saved.
+- Mobile: type-checks and bundles for iOS.
+
+Not run:
+
+- Real closet videos.
+- The phone scan on a device. Speed on a phone is unknown.
 
 ## Product, business, and technical roadmap
 

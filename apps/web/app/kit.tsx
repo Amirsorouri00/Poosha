@@ -74,3 +74,47 @@ export async function processPhoto(file: File, max = 512): Promise<Processed> {
   }
   return { photo, cutout: cut, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, colorShare: a.colorShare, category: a.category, categoryConfidence: a.categoryConfidence } };
 }
+
+/**
+ * Closet video scan on this device: samples frames, keeps one clear frame per distinct garment
+ * (@poosha/core/scan), and returns those frames as photos for the usual review. Nothing is uploaded.
+ */
+export async function scanVideo(file: File, onProgress: (done: number, total: number) => void, signal: { stop: boolean }): Promise<{ files: File[]; sampled: number }> {
+  const { groupFrames, isFrame, sampleTimes, scanFrame } = await import('@poosha/core/scan');
+  const url = URL.createObjectURL(file);
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  try {
+    await new Promise<void>((ok, err) => { v.onloadeddata = () => ok(); v.onerror = () => err(new Error('این ویدیو باز نشد.')); });
+    const seek = (t: number) => new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = Math.min(t, Math.max(0, v.duration - 0.05)); });
+    const grab = (max: number) => {
+      const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight));
+      const [c, x] = canvasOf(Math.max(1, Math.round(v.videoWidth * k)), Math.max(1, Math.round(v.videoHeight * k)));
+      x.drawImage(v, 0, 0, c.width, c.height);
+      return [c, x] as const;
+    };
+    if (!Number.isFinite(v.duration)) { // recorded WebM files often omit their length until the end is read
+      await new Promise<void>((ok) => { v.ondurationchange = () => Number.isFinite(v.duration) && ok(); v.currentTime = 1e9; });
+    }
+    const times = sampleTimes(v.duration);
+    const frames = [];
+    for (const [i, t] of times.entries()) {
+      if (signal.stop) break;
+      await seek(t);
+      const [c, x] = grab(384);
+      const r = scanFrame(x.getImageData(0, 0, c.width, c.height), t);
+      if (isFrame(r)) frames.push(r);
+      onProgress(i + 1, times.length);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const files: File[] = [];
+    for (const [i, g] of groupFrames(frames).entries()) {
+      if (signal.stop) break;
+      await seek(g.best.t);
+      const [c] = grab(1024);
+      const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+      if (blob) files.push(new File([blob], `scan-${i + 1}.jpg`, { type: 'image/jpeg' }));
+    }
+    return { files, sampled: frames.length };
+  } finally { URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); }
+}

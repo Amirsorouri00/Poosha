@@ -6,7 +6,7 @@ import {
   type Category, type Garment, type Occasion, type Season, type State,
 } from '@poosha/core';
 import { draftName } from '@poosha/core/vision';
-import { Icon, Pic, Sheet, processPhoto, type Processed } from './kit';
+import { Icon, Pic, Sheet, processPhoto, scanVideo, type Processed } from './kit';
 import { clientFor } from './api';
 
 type Up = (f: (x: State) => State, msg?: string) => void;
@@ -92,7 +92,18 @@ export function AddSheet({ close, start, manual, link }: { close: () => void; st
     try { await link(url.trim()); } catch (e) { setErr(e instanceof Error && e.message ? e.message : 'این لینک خوانده نشد.'); } finally { setBusy(false); }
   };
   const [urls, setUrls] = useState<string[]>([]);
-  const lib = useRef<HTMLInputElement>(null), cam = useRef<HTMLInputElement>(null);
+  const lib = useRef<HTMLInputElement>(null), cam = useRef<HTMLInputElement>(null), vid = useRef<HTMLInputElement>(null);
+  const [scan, setScan] = useState<{ done: number; total: number; stop: { stop: boolean } } | null>(null);
+  const runScan = async (f: File) => {
+    const stop = { stop: false };
+    setScan({ done: 0, total: 1, stop }); setErr('');
+    try {
+      const r = await scanVideo(f, (done, total) => setScan((s) => s && { ...s, done, total }), stop);
+      if (stop.stop) return;
+      if (!r.files.length) setErr('در این ویدیو لباسی که کامل و واضح دیده شود پیدا نشد. هر لباس را یکی‌یکی، کامل در کادر و حدود دو ثانیه ثابت نگه دار.');
+      else start(r.files);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'این ویدیو باز نشد.'); } finally { setScan(null); }
+  };
   useEffect(() => { const u = files.map((f) => URL.createObjectURL(f)); setUrls(u); return () => u.forEach((x) => URL.revokeObjectURL(x)); }, [files]);
   const add = (l: FileList | null) => l && setFiles((f) => [...f, ...Array.from(l).filter((x) => x.type.startsWith('image/'))].slice(0, 60));
   return (
@@ -102,6 +113,7 @@ export function AddSheet({ close, start, manual, link }: { close: () => void; st
       <div className="sources">
         <button onClick={() => lib.current?.click()}><Icon n="image" />عکس‌ها</button>
         <button onClick={() => cam.current?.click()}><Icon n="camera" />دوربین</button>
+        <button onClick={() => vid.current?.click()}><Icon n="video" />ویدیو</button>
         <button onClick={() => setLinkOpen((o) => !o)} aria-expanded={linkOpen}><Icon n="link" />لینک فروشگاه</button>
         <button onClick={manual}><Icon n="pencil" />دستی</button>
       </div>
@@ -114,6 +126,9 @@ export function AddSheet({ close, start, manual, link }: { close: () => void; st
       ) : <p className="hint">برای افزودن از لینک در نسخه‌ی وب، در نمایه وارد حساب شو (مرورگر نمی‌تواند صفحه‌ی فروشگاه‌ها را مستقیم بخواند). در اپ گوشی بدون ورود هم کار می‌کند.</p>)}
       <input ref={lib} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <input ref={vid} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) runScan(f); }} />
+      {scan && <div className="scanning" role="status"><div className="progress"><i style={{ width: `${(scan.done / scan.total) * 100}%` }} /></div><p className="hint">در حال بررسی ویدیو روی همین دستگاه: {fa(scan.done)} از {fa(scan.total)} فریم</p><button className="pill white" onClick={() => { scan.stop.stop = true; setScan(null); }}>توقف</button></div>}
+      {!linkOpen && err && <p className="hint" style={{ color: '#ffb4a8' }}>{err}</p>}
       <p className="hint">{files.length ? `${fa(files.length)} عکس انتخاب شده. پوشا روی همین دستگاه پس‌زمینه را حذف می‌کند و دسته و رنگ را حدس می‌زند؛ عکسی جایی فرستاده نمی‌شود.` : 'هر لباس را جدا، روی یک سطح ساده، عکس بگیر. می‌توانی چند عکس را با هم انتخاب کنی.'}</p>
       {files.length > 0 && <div className="camroll">{urls.map((u, i) => (
         <button key={u} onClick={() => setFiles((f) => f.filter((_, j) => j !== i))} aria-label="برداشتن"><img src={u} alt="" /><span className="tick on"><Icon n="check" s={12} w={2.6} /></span></button>))}</div>}

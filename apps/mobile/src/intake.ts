@@ -4,6 +4,8 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 import { analyze } from '@poosha/core/vision';
 import { File, Paths } from 'expo-file-system';
+import { getThumbnailAsync } from 'expo-video-thumbnails';
+import { groupFrames, isFrame, sampleTimes, scanFrame, type ScanFrame } from '@poosha/core/scan';
 import { parseProductPage } from '@poosha/core/product';
 import type { Category, Garment } from '@poosha/core';
 
@@ -14,6 +16,34 @@ export interface Processed {
 
 const b64ToBytes = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 const bytesToB64 = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+
+async function decode(uri: string, max: number) {
+  const ctx = ImageManipulator.manipulate(uri);
+  ctx.resize({ width: max });
+  const ref = await ctx.renderAsync();
+  const png = await ref.saveAsync({ format: SaveFormat.PNG, base64: true });
+  const dec = UPNG.decode(b64ToBytes(png.base64!).buffer as ArrayBuffer);
+  return { width: dec.width, height: dec.height, data: new Uint8Array(UPNG.toRGBA8(dec)[0]) };
+}
+
+/**
+ * Closet video scan on the phone: frame thumbnails at 2 per second (at most 120), each analysed on the device;
+ * one clear frame per distinct garment is returned as a photo for the usual review. Nothing is uploaded.
+ */
+export async function scanVideo(uri: string, durationMs: number, onProgress: (done: number, total: number) => void, signal: { stop: boolean }): Promise<string[]> {
+  const times = sampleTimes(durationMs / 1000);
+  const frames: (ScanFrame & { uri: string })[] = [];
+  for (const [i, t] of times.entries()) {
+    if (signal.stop) return [];
+    try {
+      const th = await getThumbnailAsync(uri, { time: Math.round(t * 1000), quality: 0.9 });
+      const r = scanFrame(await decode(th.uri, 384), t);
+      if (isFrame(r)) frames.push({ ...r, uri: th.uri });
+    } catch { /* unreadable frame: skip */ }
+    onProgress(i + 1, times.length);
+  }
+  return groupFrames(frames).map((g) => (g.best as ScanFrame & { uri: string }).uri);
+}
 
 export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const ctx = ImageManipulator.manipulate(uri);

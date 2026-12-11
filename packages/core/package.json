@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./vision": "./src/vision.ts",
-    "./product": "./src/product.ts"
+    "./product": "./src/product.ts",
+    "./scan": "./src/scan.ts"
   }
 }

@@ -227,3 +227,6 @@ h2.sec { font-size: 17px; margin: 24px 0 10px; }
 .pic.art img { padding: 8%; }
 .closet { padding-top: 8px; }
 .item .hero { background: #fff; }
+.scanning { margin-top: 12px; }
+.scanning .progress { background: #ffffff22; }
+.scanning .progress i { background: #fff; }
