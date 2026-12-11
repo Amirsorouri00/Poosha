@@ -1,0 +1,24 @@
+import { I18nManager } from 'react-native';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StoreProvider } from '../src/store';
+import { C } from '../src/ui';
+
+I18nManager.allowRTL(true);
+I18nManager.forceRTL(true);
+
+export default function Root() {
+  return (
+    <SafeAreaProvider>
+      <StoreProvider>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="garment" options={{ presentation: 'modal' }} />
+        </Stack>
+      </StoreProvider>
+    </SafeAreaProvider>
+  );
+}

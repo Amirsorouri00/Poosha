@@ -1,0 +1,171 @@
+// @poosha/api-client — typed client for the Poosha API, shared by web and mobile.
+// Handles session tokens (with refresh), media upload, offline-first sync and the AI stylist.
+import {
+  buildPrompt, parseModelLooks, styleRules,
+  type Garment, type Look, type PlanEntry, type Profile, type State, type StyleRequest, type StyleResult,
+} from '@poosha/core';
+
+export interface User { id: string; email: string | null; phone: string | null; name: string }
+export interface Session { access: string; refresh: string; expiresIn: number; user: User }
+export interface KV { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; remove(k: string): Promise<void> }
+export interface AiStatus { text: boolean; vision: boolean; model?: string; visionModel?: string }
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+const SESSION = 'poosha.session';
+
+export function createClient(baseUrl: string, kv: KV) {
+  const base = baseUrl.replace(/\/$/, '');
+  let session: Session | null = null;
+  let loaded = false;
+  const listeners = new Set<(u: User | null) => void>();
+  const emit = () => listeners.forEach((f) => f(session?.user ?? null));
+
+  async function load() {
+    if (loaded) return;
+    loaded = true;
+    try { session = JSON.parse((await kv.get(SESSION)) || 'null'); } catch { session = null; }
+  }
+  async function setSession(s: Session | null) {
+    session = s;
+    if (s) await kv.set(SESSION, JSON.stringify(s)); else await kv.remove(SESSION);
+    emit();
+  }
+  async function raw(path: string, init: RequestInit = {}, auth = true): Promise<Response> {
+    await load();
+    const headers = new Headers(init.headers);
+    if (auth && session) headers.set('Authorization', 'Bearer ' + session.access);
+    if (init.body && typeof init.body === 'string') headers.set('Content-Type', 'application/json');
+    return fetch(base + path, { ...init, headers });
+  }
+  async function call<T>(path: string, body?: unknown, init: RequestInit = {}, auth = true): Promise<T> {
+    const req = () => raw(path, { method: body === undefined ? init.method ?? 'GET' : 'POST', ...init, body: body === undefined ? init.body : JSON.stringify(body) }, auth);
+    let r = await req();
+    if (r.status === 401 && auth && session && (await refresh())) r = await req();
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail; } catch { /* not JSON */ }
+      throw new ApiError(r.status, msg);
+    }
+    return r.json() as Promise<T>;
+  }
+  async function refresh(): Promise<boolean> {
+    if (!session) return false;
+    const r = await fetch(base + '/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: session.refresh }) });
+    if (!r.ok) { await setSession(null); return false; }
+    await setSession(await r.json());
+    return true;
+  }
+
+  /** Uploads a data: URL (web) or file:// URI (React Native) and returns the hosted URL. */
+  async function uploadImage(src: string): Promise<string> {
+    const form = new FormData();
+    const type = /^data:(image\/\w+)/.exec(src)?.[1] ?? 'image/jpeg';
+    if (src.startsWith('data:')) form.append('file', await (await fetch(src)).blob(), 'photo.' + type.split('/')[1]);
+    else form.append('file', { uri: src, name: 'photo.jpg', type } as unknown as Blob);
+    return (await call<{ url: string }>('/media', undefined, { method: 'POST', body: form })).url;
+  }
+
+  return {
+    base,
+    async user() { await load(); return session?.user ?? null; },
+    onAuth(f: (u: User | null) => void) { listeners.add(f); return () => { listeners.delete(f); }; },
+    health: () => call<{ ok: boolean; dev: boolean }>('/health', undefined, {}, false),
+    auth: {
+      requestOtp: (target: string) => call<{ sent: boolean; kind: 'email' | 'phone'; devCode?: string }>('/auth/otp/request', { target }, {}, false),
+      async verifyOtp(target: string, code: string) {
+        const s = await call<Session & { created: boolean }>('/auth/otp/verify', { target, code }, {}, false);
+        await setSession(s);
+        return s;
+      },
+      async google(idToken: string) { const s = await call<Session>('/auth/google', { idToken }, {}, false); await setSession(s); return s; },
+      async logout() {
+        if (session) await fetch(base + '/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: session.refresh }) }).catch(() => {});
+        await setSession(null);
+      },
+      deleteAccount: async () => { await call('/account', undefined, { method: 'DELETE' }); await setSession(null); },
+    },
+    uploadImage,
+    ai: {
+      status: () => call<AiStatus>('/ai/status', undefined, {}, false),
+      /** AI looks when the server has a model and the user is signed in; otherwise the labeled local rules stylist. */
+      async style(wardrobe: Garment[], req: StyleRequest, count = 3): Promise<StyleResult> {
+        const rules = styleRules(wardrobe, req, count);
+        if (!rules.ok || !session) return rules;
+        try {
+          const res = await call<{ text: string }>('/ai/style', { prompt: buildPrompt(wardrobe, req, count) });
+          const looks = parseModelLooks(res.text, wardrobe, req);
+          if (looks.length) return { ok: true, source: 'ai', looks: looks.slice(0, count) };
+        } catch { /* fall back */ }
+        return rules;
+      },
+      /** Only call after the user consented to sending this photo to their Poosha server. */
+      tag: (image: string) => call<Partial<Garment>>('/ai/tag', { image }),
+    },
+    sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
+  };
+}
+
+// ---------- offline-first sync ----------
+export interface SyncMeta { cursor: number; shadow: Record<string, string> }
+export const emptyMeta = (): SyncMeta => ({ cursor: 0, shadow: {} });
+type Kind = 'garment' | 'look' | 'plan' | 'profile';
+interface Rec { kind: Kind; id: string; data: unknown }
+interface Change { kind: Kind; id: string; data: unknown; deleted: boolean; updatedAt: number }
+const key = (k: string, id: string) => k + ':' + id;
+
+function toRecords(s: State): Map<string, Rec> {
+  const m = new Map<string, Rec>();
+  for (const g of s.wardrobe) if (!g.sample) m.set(key('garment', g.id), { kind: 'garment', id: g.id, data: g });
+  for (const l of s.saved) m.set(key('look', l.id), { kind: 'look', id: l.id, data: l });
+  for (const p of s.plan) m.set(key('plan', p.id), { kind: 'plan', id: p.id, data: p });
+  m.set(key('profile', 'me'), { kind: 'profile', id: 'me', data: s.profile });
+  return m;
+}
+function merge<T extends { id: string }>(local: T[], incoming: Map<string, T | null>): T[] {
+  const kept = local.filter((x) => incoming.get(x.id) !== null).map((x) => incoming.get(x.id) ?? x);
+  const fresh = [...incoming.entries()].filter(([id, v]) => v && !local.some((x) => x.id === id)).map(([, v]) => v as T);
+  return [...fresh, ...kept];
+}
+
+interface Transport { call: <T>(path: string, body?: unknown) => Promise<T>; upload: (src: string) => Promise<string> }
+
+/** Pushes local edits since the last sync, pulls remote ones, and returns the merged state. Last write wins per record. */
+export async function syncState(state: State, meta: SyncMeta, t: Transport): Promise<{ state: State; meta: SyncMeta; pushed: number; pulled: number }> {
+  // 1. Move local photos to the server so other devices can see them.
+  let s = state;
+  for (const g of s.wardrobe) {
+    if (!g.sample && g.image && /^(data:|file:|content:|ph:)/.test(g.image)) {
+      const url = await t.upload(g.image);
+      s = { ...s, wardrobe: s.wardrobe.map((x) => (x.id === g.id ? { ...x, image: url } : x)) };
+    }
+  }
+  // 2. Diff against what the server last confirmed.
+  const recs = toRecords(s);
+  const now = Date.now();
+  const changes: Change[] = [];
+  for (const [k, r] of recs) { const j = JSON.stringify(r.data); if (meta.shadow[k] !== j) changes.push({ ...r, deleted: false, updatedAt: now }); }
+  for (const k of Object.keys(meta.shadow)) if (!recs.has(k)) { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; changes.push({ kind: kind as Kind, id, data: null, deleted: true, updatedAt: now }); }
+  // 3. Exchange.
+  const res = await t.call<{ cursor: number; changes: Change[] }>('/sync', { since: meta.cursor, changes });
+  const byKind = { garment: new Map<string, Garment | null>(), look: new Map<string, Look | null>(), plan: new Map<string, PlanEntry | null>() };
+  let profile: Profile | undefined;
+  for (const c of res.changes) {
+    if (c.kind === 'profile') { if (!c.deleted && c.data) profile = c.data as Profile; continue; }
+    const m = byKind[c.kind] as Map<string, unknown> | undefined;
+    m?.set(c.id, c.deleted ? null : c.data);
+  }
+  s = {
+    ...s,
+    wardrobe: merge(s.wardrobe, byKind.garment),
+    saved: merge(s.saved, byKind.look),
+    plan: merge(s.plan, byKind.plan).sort((a, b) => a.date.localeCompare(b.date)),
+    profile: profile ? { ...s.profile, ...profile } : s.profile,
+  };
+  // 4. New shadow = what both sides now agree on.
+  const shadow: Record<string, string> = {};
+  for (const [k, r] of toRecords(s)) shadow[k] = JSON.stringify(r.data);
+  return { state: s, meta: { cursor: res.cursor, shadow }, pushed: changes.length, pulled: res.changes.length };
+}

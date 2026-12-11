@@ -1,10 +1,12 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CATEGORIES, OCCASIONS, SEASONS, COLORS, apiClient, clearSamples, colorHex, colorLabel, fa, faDate, initialState, markWorn, migrate,
+  CATEGORIES, OCCASIONS, SEASONS, COLORS, clearSamples, colorHex, colorLabel, fa, faDate, initialState, markWorn, migrate,
   parseRequest, planLook, removeGarment, saveLook, stats, styleRules, today, unplan, unsaveLook, upsertGarment,
   type Category, type Garment, type Look, type Occasion, type Season, type State, type StyleResult,
 } from '@poosha/core';
+import { clientFor, useAccount, type SyncStatus } from './api';
+import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
 const API_KEY = 'poosha.api';
@@ -74,10 +76,11 @@ export default function Poosha() {
   useEffect(() => { if (s) localStorage.setItem(KEY, JSON.stringify(s)); }, [s]);
   useEffect(() => {
     if (!api) { setAi({ text: false, vision: false }); return; }
-    apiClient(api).status().then(setAi).catch(() => setAi({ text: false, vision: false }));
+    clientFor(api).ai.status().then(setAi).catch(() => setAi({ text: false, vision: false }));
   }, [api]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 2200); return () => clearTimeout(t); } }, [toast]);
 
+  const account = useAccount(api, s, setS);
   if (!s) return <div className="shell" />;
   const up = (f: (x: State) => State, msg?: string) => { setS((x) => (x ? f(x) : x)); if (msg) setToast(msg); };
   const byId = (id: string) => s.wardrobe.find((g) => g.id === id);
@@ -126,7 +129,7 @@ export default function Poosha() {
         </Sheet>
       )}
       {edit && <Editor g={edit} api={api} vision={ai.vision} close={() => setEdit(null)} save={(g) => { up((x) => upsertGarment(x, g as Garment), g.id ? 'ذخیره شد' : 'به کمد اضافه شد'); setEdit(null); }} />}
-      {profile && <Profile s={s} up={up} close={() => setProfile(false)} api={api} setApi={(v) => { localStorage.setItem(API_KEY, v); setApi(v); }} ai={ai} />}
+      {profile && <Profile s={s} up={up} close={() => setProfile(false)} api={api} setApi={(v) => { localStorage.setItem(API_KEY, v); setApi(v); }} ai={ai} account={account} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -237,7 +240,7 @@ function Editor({ g, close, save, api, vision }: { g: Partial<Garment>; close: (
       set({ image });
       if (vision && api && consent) {
         setBusy(true);
-        const t = await apiClient(api).tag(image);
+        const t = await clientFor(api).ai.tag(image);
         setD((x) => ({ ...x, ...t, name: x.name || t.name || '' }));
       }
     } catch { setErr('تشخیص خودکار انجام نشد؛ اطلاعات را دستی وارد کن.'); } finally { setBusy(false); }
@@ -282,7 +285,7 @@ function Stylist({ s, up, byId, api, ai, locks, setLocks }: { s: State; up: Up; 
     if (t.trim()) setOcc(req.occasion);
     setEx(req.excluded);
     setBusy(true);
-    try { setRes(api && ai.text ? await apiClient(api).style(s.wardrobe, req, 3) : styleRules(s.wardrobe, req, 3)); }
+    try { setRes(api ? await clientFor(api).ai.style(s.wardrobe, req, 3) : styleRules(s.wardrobe, req, 3)); }
     finally { setBusy(false); }
   };
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -367,7 +370,8 @@ function Plan({ s, up, byId }: { s: State; up: Up; byId: ById }) {
 }
 
 // ---------- Profile ----------
-function Profile({ s, up, close, api, setApi, ai }: { s: State; up: Up; close: () => void; api: string; setApi: (v: string) => void; ai: { text: boolean; vision: boolean; model?: string } }) {
+type Account = ReturnType<typeof useAccount>;
+function Profile({ s, up, close, api, setApi, ai, account }: { s: State; up: Up; close: () => void; api: string; setApi: (v: string) => void; ai: { text: boolean; vision: boolean; model?: string }; account: Account }) {
   const [url, setUrl] = useState(api);
   const st = stats(s);
   const file = useRef<HTMLInputElement>(null);
@@ -375,6 +379,7 @@ function Profile({ s, up, close, api, setApi, ai }: { s: State; up: Up; close: (
   return (
     <Sheet close={close}>
       <h1 style={{ fontSize: 22 }}>نمایه</h1>
+      <AccountCard account={account} api={api} />
       <label className="field"><span>نام</span><input className="input" value={s.profile.name} onChange={(e) => up((x) => ({ ...x, profile: { ...x.profile, name: e.target.value } }))} /></label>
       <div className="field"><span>سبک من</span><div className="chips wrap">{['مینیمال', 'کلاسیک', 'رنگی', 'اسپرت', 'رسمی', 'خیابانی'].map((t) => { const on = s.profile.styles.includes(t); return <button key={t} className={'chip' + (on ? ' on' : '')} onClick={() => up((x) => ({ ...x, profile: { ...x.profile, styles: on ? x.profile.styles.filter((y) => y !== t) : [...x.profile.styles, t] } }))}>{t}</button>; })}</div></div>
       <h2>آمار کمد</h2>
@@ -398,5 +403,46 @@ function Profile({ s, up, close, api, setApi, ai }: { s: State; up: Up; close: (
       <input ref={file} type="file" accept="application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const st2 = migrate(JSON.parse(await f.text())); up(() => st2, 'بازیابی شد'); } catch { alert('فایل معتبر نیست'); } }} />
       <p className="muted" style={{ fontSize: 12, marginTop: 20 }}>داده‌ها روی همین دستگاه ذخیره می‌شوند. عکس‌ها فقط با اجازه‌ی تو به سرور پوشای خودت فرستاده می‌شوند.</p>
     </Sheet>
+  );
+}
+
+// ---------- Account (OTP sign-in + sync) ----------
+const STATUS: Record<SyncStatus, string> = { idle: 'همگام', syncing: 'در حال همگام‌سازی…', offline: 'آفلاین — بعداً همگام می‌شود', error: 'همگام‌سازی ناموفق بود' };
+function AccountCard({ account, api }: { account: Account; api: string }) {
+  const { client, user, status, lastSync, sync } = account;
+  const [target, setTarget] = useState('');
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'target' | 'code'>('target');
+  const [hint, setHint] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (f: () => Promise<void>) => { setBusy(true); setErr(''); try { await f(); } catch (e) { setErr(e instanceof TypeError ? 'سرور پوشا در دسترس نیست.' : (e as Error).message); } finally { setBusy(false); } };
+  if (!api || !client) return <div className="card notice">برای ورود و همگام‌سازی، آدرس سرور پوشا را پایین همین صفحه وارد کن.</div>;
+  if (user) return (
+    <div className="card">
+      <div className="look-title">{(user as User).email ?? (user as User).phone}</div>
+      <p className="muted" style={{ margin: '4px 0 10px' }}>{STATUS[status]}{lastSync && status === 'idle' ? ' · ' + new Date(lastSync).toLocaleTimeString('fa-IR') : ''}</p>
+      <div className="row wrap">
+        <button className="btn ghost" onClick={sync}>همگام‌سازی</button>
+        <button className="btn line" onClick={() => client.auth.logout()}>خروج</button>
+        <button className="btn danger" onClick={() => go(async () => { if (window.confirm('حساب و همه‌ی داده‌های سرور برای همیشه حذف شود؟')) await client.auth.deleteAccount(); })}>حذف حساب</button>
+      </div>
+      {err && <div className="notice err" style={{ marginTop: 10 }}>{err}</div>}
+    </div>
+  );
+  return (
+    <form className="card" onSubmit={(e) => { e.preventDefault(); if (step === 'target') go(async () => { const r = await client.auth.requestOtp(target); setHint(r.devCode ? `حالت توسعه — کد: ${r.devCode}` : ''); setStep('code'); }); else go(async () => { await client.auth.verifyOtp(target, code); setStep('target'); setCode(''); }); }}>
+      <div className="look-title">ورود / ثبت‌نام</div>
+      <p className="muted" style={{ margin: '4px 0 10px', fontSize: 13.5 }}>کمدت روی همه‌ی دستگاه‌ها. بدون حساب هم همه‌چیز روی همین دستگاه کار می‌کند.</p>
+      {step === 'target'
+        ? <input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="ایمیل یا شماره موبایل" autoComplete="email" />
+        : <>{hint && <p className="src ai" style={{ display: 'inline-block' }}>{hint}</p>}
+            <input className="input" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={6} placeholder="کد ۶ رقمی" dir="ltr" style={{ textAlign: 'center', letterSpacing: 8, marginTop: 6 }} autoFocus /></>}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn" disabled={busy || (step === 'target' ? !target.trim() : code.length < 6)}>{busy ? <span className="spinner" /> : step === 'target' ? 'ارسال کد' : 'ورود'}</button>
+        {step === 'code' && <button type="button" className="btn ghost" onClick={() => setStep('target')}>تغییر</button>}
+      </div>
+      {err && <div className="notice err" style={{ marginTop: 10 }}>{err}</div>}
+    </form>
   );
 }

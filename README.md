@@ -25,26 +25,41 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation is done**; M1 (design) is next.
+
 ```
-packages/core   shared TypeScript: data model, Persian rules stylist, LLM prompt + ID validation, API client
-apps/web        Next.js 16 (static export), Persian RTL, local-first
-apps/mobile     Expo 58 / React Native, RTL, AsyncStorage, camera + gallery intake
-apps/api        FastAPI: accounts, closet sync, AI boundary to any OpenAI-compatible server
-poosha-app/     previous prototype, kept as reference
+packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation
+packages/api-client  typed client: OTP sign-in, token refresh, media upload, offline-first sync, AI stylist
+packages/ui          design tokens shared by web and mobile
+apps/web             Next.js 16 static export, Persian RTL, local-first, sign-in + sync in Profile
+apps/mobile          Expo 58 + expo-router: tabs Today / Closet / Stylist / Discover / Me, sign-in modal, sync
+apps/api             FastAPI: email/phone OTP, Google sign-in, JWT + rotating refresh, /sync, /media, /ai
+infra/               docker-compose: Postgres (pgvector) and Redis
+poosha-app/          previous prototype, kept as reference
 ```
 
 ```sh
-npm install                      # all JS workspaces
-npm test                         # core stylist checks
-npm run dev:web                  # http://localhost:3000
-npm run dev:mobile               # Expo Go / simulator; set EXPO_PUBLIC_POOSHA_API for AI
+docker compose -f infra/docker-compose.yml up -d
 python3 -m venv apps/api/.venv && apps/api/.venv/bin/pip install -r apps/api/requirements.txt
-npm run dev:api                  # http://127.0.0.1:8000
+cp apps/api/.env.example apps/api/.env   # then export the values, or set them in your shell
+npm install
+npm run dev:api        # http://127.0.0.1:8000 (POOSHA_DEV=1 returns the OTP code in the response)
+npm run dev:web        # http://localhost:3000
+npm run dev:mobile     # Expo; the app calls the API on the Metro host at port 8000
+npm test               # core stylist checks
 ```
 
-Free AI: install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` (styling) and optionally `ollama pull qwen2.5vl:3b` (photo tagging, sent only with the user's consent). See `apps/api/.env.example`. Without a model server every client falls back to the labeled local rules stylist. Every model answer is validated in `@poosha/core`: invented, excluded or missing locked IDs are rejected.
+Free AI: install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b`, and optionally `ollama pull qwen2.5vl:3b` for photo tagging (photos are sent only with the user's consent). Without a model, every client falls back to the labeled local rules stylist. Model answers are validated in `@poosha/core`: invented IDs, excluded IDs and missing locked IDs are rejected.
 
-Verified 2026-12-11 (macOS, Node 26): core tests pass; web builds; mobile bundles for iOS (not run on a device); web smoke on a 375px viewport: add garment → save → reload → reopen, and a Persian work request with navy jacket + black shoes locked and jeans excluded returned three owned-ID looks. API register/status checked. Not run: a real LLM (no Ollama installed), photo tagging, Android/iOS devices, closet sync UI.
+**M0 verification, 2026-12-11 (macOS, Node 26, Postgres 17 in Docker)**
+
+- Web on a 375 px viewport: signed in with an email OTP (dev code), added a garment, and it synced to Postgres.
+- A second client on the same account pulled that garment and pushed one of its own; the web app pulled it and showed both.
+- A second account saw zero records (account isolation).
+- API checks: phone OTP with Persian digits, token refresh, media upload, and account deletion.
+- Mobile: type-checks and bundles for iOS with expo-router.
+- Core tests pass.
+- Not run: the mobile app on a simulator or device, Google sign-in (needs client IDs), real SMS/email delivery, and a real LLM.
 
 ## Product, business, and technical roadmap
 

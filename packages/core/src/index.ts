@@ -326,29 +326,3 @@ export function parseModelLooks(text: string, wardrobe: Garment[], req: StyleReq
   }
   return out;
 }
-
-// ---------- API client (shared by web and mobile) ----------
-export interface AiStatus { text: boolean; vision: boolean; model?: string; visionModel?: string }
-export function apiClient(base: string) {
-  const call = async <T,>(path: string, body?: unknown): Promise<T> => {
-    const r = await fetch(base.replace(/\/$/, '') + path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json() as Promise<T>;
-  };
-  return {
-    status: () => call<AiStatus>('/ai/status'),
-    /** AI looks if the server has a model; otherwise falls back to the local rules stylist. */
-    async style(wardrobe: Garment[], req: StyleRequest, count = 3): Promise<StyleResult> {
-      const rules = styleRules(wardrobe, req, count);
-      if (!rules.ok) return rules;
-      try {
-        const res = await call<{ text: string }>('/ai/style', { prompt: buildPrompt(wardrobe, req, count) });
-        const looks = parseModelLooks(res.text, wardrobe, req);
-        if (looks.length) return { ok: true, source: 'ai', looks: looks.slice(0, count) };
-      } catch { /* fall through */ }
-      return rules;
-    },
-    /** Photo → suggested fields. Only call after the user consented to sending the photo to *their own* Poosha server. */
-    tag: (image: string) => call<Partial<Garment>>('/ai/tag', { image }),
-  };
-}

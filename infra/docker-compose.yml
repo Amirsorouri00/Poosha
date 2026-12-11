@@ -1,0 +1,12 @@
+# Media is stored on local disk by default; set POOSHA_S3_* for any S3-compatible store.
+# Local services for Poosha. Start: docker compose -f infra/docker-compose.yml up -d
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment: { POSTGRES_USER: poosha, POSTGRES_PASSWORD: poosha, POSTGRES_DB: poosha }
+    ports: ["5432:5432"]
+    volumes: [pg:/var/lib/postgresql/data]
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+volumes: { pg: {} }
