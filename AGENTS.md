@@ -1,10 +1,10 @@
 # Poosha agent handoff
 
-Read [README.md](README.md) first. It is the only roadmap and status ledger. Use its phase IDs in commits. This repository contains documentation only until a clean application baseline is imported.
+Read [README.md](README.md) first. It is the only roadmap and status ledger. Use its phase IDs in commits. The clean application baseline is in poosha-app/.
 
 ## Start here
 
-Work on **P1**: obtain the maintainer-approved revision 13 source and v5 styling changes. Verify the source checksum, review what will be public, and import code separately from secrets, deployment configuration that grants access, data, and model weights. Document a reproducible launch command. If the source is missing, report that dependency; do not rebuild Poosha from the roadmap. Once imported, run the focused checks below, then work on **P2** browser inference.
+The **P1** source import is complete. For future imports, obtain maintainer-approved sources. Verify the source checksum, review what will be public, and import code separately from secrets, deployment configuration that grants access, data, and model weights. Document a reproducible launch command. If the source is missing, report that dependency; do not rebuild Poosha from the roadmap. Once imported, run the focused checks below, then work on **P2** browser inference.
 
 ## Work one issue at a time
 

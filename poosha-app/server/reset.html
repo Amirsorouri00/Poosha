@@ -1,0 +1,14 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>بازیابی گذرواژه</title><link rel="stylesheet" href="/src/style.css">
+<main class="page"><h1>بازیابی گذرواژه</h1><p>کد یک‌بارمصرف را از مسئول پیش‌نمایش بگیرید. پس از تغییر گذرواژه، دوباره وارد حساب شوید.</p>
+<form><label class="field">کد بازیابی<input name="token" type="password" autocomplete="off" required></label><label class="field">گذرواژه جدید (حداقل ۱۲ نویسه)<input minlength="12" maxlength="256" name="password" type="password" autocomplete="new-password" required></label><button>تغییر گذرواژه</button><p role="alert"></p></form><a href="/account/">بازگشت به ورود</a></main>
+<script>
+const form=document.querySelector('form');
+form.onsubmit=async event=>{
+ event.preventDefault();
+ try {
+  const response=await fetch('/account/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+  if(response.ok){location.replace('/account/');return}
+ } catch {}
+ form.querySelector('[role=alert]').textContent='تغییر انجام نشد. کد و گذرواژه را بررسی کنید یا کد جدید بگیرید.';
+};
+</script></html>

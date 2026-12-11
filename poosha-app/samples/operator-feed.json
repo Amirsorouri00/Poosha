@@ -1,0 +1,24 @@
+{
+  "asOf": "2025-12-01T10:00:00Z",
+  "products": [
+    {
+      "merchantId": "fixture-a",
+      "merchantName": "کاتالوگ آزمایشی الف",
+      "category": "top",
+      "color": "سرمه‌ای",
+      "price": "۱۲۵۰۰۰۰",
+      "currency": "IRT",
+      "stock": "in_stock",
+      "source": "فایل مصنوعی پوشا؛ فروشگاه واقعی نیست",
+      "permission": "نمونه مجاز برای تست محلی",
+      "observedAt": "2025-12-01T10:00:00Z",
+      "expiresAt": "2027-01-01T00:00:00Z",
+      "sample": true,
+      "productId": "sample-top",
+      "listing": "https://fixture.invalid/products/sample-top",
+      "name": "بالاتنه نمونه",
+      "occasionVersion": "1",
+      "occasions": "daily"
+    }
+  ]
+}

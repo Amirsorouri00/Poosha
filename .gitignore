@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+*.pyc
+*.sqlite*
+.env*
+*.gguf
+poosha-preview.html
+/release-policy.json

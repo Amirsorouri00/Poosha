@@ -1,0 +1,50 @@
+[
+  {
+    "merchantId": "fixture-a",
+    "merchantName": "کاتالوگ آزمایشی الف",
+    "category": "layer",
+    "color": "سرمه‌ای",
+    "price": "۱۲۵۰۰۰۰",
+    "currency": "IRT",
+    "stock": "in_stock",
+    "source": "فایل مصنوعی پوشا؛ فروشگاه واقعی نیست",
+    "permission": "نمونه مجاز برای تست محلی",
+    "observedAt": "2025-12-01T10:00:00Z",
+    "expiresAt": "2027-01-01T00:00:00Z",
+    "sample": true,
+    "productId": "coat-01",
+    "name": "کت سرمه‌ای آزمایشی"
+  },
+  {
+    "merchantId": "fixture-a",
+    "merchantName": "کاتالوگ آزمایشی الف",
+    "category": "shoes",
+    "color": "مشکی",
+    "price": "5000000",
+    "currency": "IRR",
+    "stock": "out_of_stock",
+    "source": "فایل مصنوعی پوشا؛ فروشگاه واقعی نیست",
+    "permission": "نمونه مجاز برای تست محلی",
+    "observedAt": "2025-12-01T10:00:00Z",
+    "expiresAt": "2027-01-01T00:00:00Z",
+    "sample": true,
+    "productId": "shoe-02",
+    "name": "کفش مشکی آزمایشی"
+  },
+  {
+    "merchantId": "fixture-b",
+    "merchantName": "کاتالوگ آزمایشی ب",
+    "category": "bag",
+    "color": "کرم",
+    "price": "45.50",
+    "currency": "USD",
+    "stock": "in_stock",
+    "source": "فایل مصنوعی پوشا؛ فروشگاه واقعی نیست",
+    "permission": "نمونه مجاز برای تست محلی",
+    "observedAt": "2025-12-01T10:00:00Z",
+    "expiresAt": "2025-12-02T00:00:00Z",
+    "sample": true,
+    "productId": "coat-01",
+    "name": "کیف کرم آزمایشی"
+  }
+]

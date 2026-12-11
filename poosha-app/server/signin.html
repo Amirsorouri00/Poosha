@@ -1,0 +1,14 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ورود به پوشا</title><link rel="stylesheet" href="/src/style.css">
+<main class="page"><h1>ورود به کمد شخصی</h1><p>لباس‌ها و استایل‌های این حساب در پیش‌نمایش خصوصی ذخیره می‌شوند. کمد محلی جداست.</p>
+<!-- beta-notice --><form><label class="field">نام کاربری<input name="name" autocomplete="username" required></label><label class="field">گذرواژه<input name="password" type="password" autocomplete="current-password" required></label><button>ورود</button><p role="alert"></p></form><a href="/account/reset">بازیابی گذرواژه</a> · <a href="/">باز کردن کمد محلی</a></main>
+<script>
+const form=document.querySelector('form');
+form.onsubmit=async event=>{
+ event.preventDefault();
+ try {
+  const response=await fetch('/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+  if(response.ok){location.replace('/account/');return}
+ } catch {}
+ form.querySelector('[role=alert]').textContent='ورود انجام نشد. نام کاربری و گذرواژه را بررسی کنید.';
+};
+</script></html>

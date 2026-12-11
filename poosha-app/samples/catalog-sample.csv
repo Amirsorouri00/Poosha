@@ -1,0 +1,4 @@
+﻿merchantId,productId,merchantName,name,category,color,price,currency,stock,source,permission,observedAt,expiresAt,sample
+fixture-a,coat-01,کاتالوگ آزمایشی الف,کت سرمه‌ای آزمایشی,layer,سرمه‌ای,۱۲۵۰۰۰۰,IRT,in_stock,فایل مصنوعی پوشا؛ فروشگاه واقعی نیست,نمونه مجاز برای تست محلی,2025-12-01T10:00:00Z,2027-01-01T00:00:00Z,true
+fixture-a,shoe-02,کاتالوگ آزمایشی الف,کفش مشکی آزمایشی,shoes,مشکی,5000000,IRR,out_of_stock,فایل مصنوعی پوشا؛ فروشگاه واقعی نیست,نمونه مجاز برای تست محلی,2025-12-01T10:00:00Z,2027-01-01T00:00:00Z,true
+fixture-b,coat-01,کاتالوگ آزمایشی ب,کیف کرم آزمایشی,bag,کرم,45.50,USD,in_stock,فایل مصنوعی پوشا؛ فروشگاه واقعی نیست,نمونه مجاز برای تست محلی,2025-12-01T10:00:00Z,2025-12-02T00:00:00Z,true
