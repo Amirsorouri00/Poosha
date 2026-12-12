@@ -9,7 +9,10 @@ import { pending, processPhoto, type Processed } from '../src/intake';
 import { useStore } from '../src/store';
 import { C, Chip, Icon, IconBtn, Pic, Pill } from '../src/ui';
 
-type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; open?: boolean };
+type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; open?: boolean };
+type Look = 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
 
 export default function Review() {
   const { up } = useStore();
@@ -26,7 +29,7 @@ export default function Review() {
         try {
           const out = await processPhoto(j.uri);
           const a = out.analysis;
-          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
+          patch(j.id, { status: 'ready', out, look: out.pretty && a.confidence >= 0.5 ? 'pretty' : out.cutout ? 'cut' : 'photo', draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
         } catch { patch(j.id, { status: 'error' }); }
       }
     })();
@@ -39,7 +42,7 @@ export default function Review() {
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
       name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'), category: j.draft.category ?? 'top', color: j.draft.color ?? 'black',
       occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand, notes: j.draft.notes,
-      image: j.useOriginal || !j.out?.cutout ? j.out?.photo : j.out.cutout,
+      image: imageOf(j),
     }), s));
     pending.uris = []; pending.seeds = undefined;
     router.back();
@@ -59,7 +62,7 @@ export default function Review() {
           return (
             <View key={j.id} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                {j.out ? <Pic g={{ image: j.useOriginal || !j.out.cutout ? j.out.photo : j.out.cutout }} w={70} h={84} radius={4} /> : <View style={{ width: 70, height: 84, backgroundColor: C.panel, borderRadius: 4, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.ink} /></View>}
+                {j.out ? <Pic g={{ image: imageOf(j) }} w={70} h={84} radius={4} /> : <View style={{ width: 70, height: 84, backgroundColor: C.panel, borderRadius: 4, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.ink} /></View>}
                 <View style={{ flex: 1 }}>
                   {j.status === 'ready' ? <>
                     <TextInput value={j.draft.name} onChangeText={(name) => patch(j.id, (x) => ({ draft: { ...x.draft, name } }))} style={{ fontWeight: '600', fontSize: 14.5, textAlign: 'right', padding: 0 }} />
@@ -74,7 +77,7 @@ export default function Review() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(CATEGORIES) as Category[]).map((c) => <Chip key={c} label={CATEGORIES[c]} on={j.draft.category === c} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, category: c } }))} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{Object.entries(COLORS).map(([k, c]) => <Pressable key={k} accessibilityLabel={c.label} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: c.hex, borderWidth: j.draft.color === k ? 3 : 1, borderColor: j.draft.color === k ? C.ink : C.line }} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(SEASONS) as Season[]).map((x) => <Chip key={x} label={SEASONS[x]} on={j.draft.season === x} onPress={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))} />)}</View>
-                {j.out?.cutout && <Chip label={j.useOriginal ? '✓ عکس اصلی بدون حذف پس‌زمینه' : 'عکس اصلی بدون حذف پس‌زمینه'} on={j.useOriginal} onPress={() => patch(j.id, { useOriginal: !j.useOriginal })} />}
+                {j.out?.cutout && <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>{LOOKS.filter(([k]) => k !== 'pretty' || j.out?.pretty).map(([k, l]) => <Chip key={k} label={l} on={(j.look ?? 'photo') === k} onPress={() => patch(j.id, { look: k })} />)}</View>}
               </View>}
             </View>);
         })}

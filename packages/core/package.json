@@ -10,6 +10,7 @@
     "./vision": "./src/vision.ts",
     "./product": "./src/product.ts",
     "./scan": "./src/scan.ts",
-    "./receipt": "./src/receipt.ts"
+    "./receipt": "./src/receipt.ts",
+    "./prettify": "./src/prettify.ts"
   }
 }

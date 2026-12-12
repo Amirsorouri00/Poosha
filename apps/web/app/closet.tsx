@@ -139,7 +139,10 @@ export function AddSheet({ close, start, manual, link, receipt }: { close: () =>
   );
 }
 
-type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; useOriginal?: boolean; error?: string; open?: boolean };
+type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; error?: string; open?: boolean };
+type Look = 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
 
 /** Processing queue + review: every item is checked by the user before it enters the closet. */
 export function Review({ files, seeds, close, up, api, vision }: { files: File[]; seeds?: Partial<Garment>[]; close: () => void; up: Up; api: string; vision: boolean }) {
@@ -156,7 +159,7 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
         try {
           const out = await processPhoto(j.file);
           const a = out.analysis;
-          patch(j.id, { status: 'ready', out, useOriginal: !out.cutout, draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
+          patch(j.id, { status: 'ready', out, look: out.pretty && a.confidence >= 0.5 ? 'pretty' : out.cutout ? 'cut' : 'photo', draft: { name: draftName(a.category, a.color), category: a.category, color: a.color, season: 'all', occasions: ['daily'], ...j.seed } });
         } catch { patch(j.id, { status: 'error', error: 'این عکس باز نشد.' }); }
       }
     })();
@@ -178,7 +181,7 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
       name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'), category: j.draft.category ?? 'top', color: j.draft.color ?? 'black',
       occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand, notes: j.draft.notes,
-      image: j.useOriginal || !j.out?.cutout ? j.out?.photo : j.out.cutout,
+      image: imageOf(j),
     }), s), `${fa(ready.length)} لباس به کمد اضافه شد`);
     close();
   };
@@ -192,7 +195,7 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
         دقیق‌تر کن: عکس‌ها برای تشخیص به سرور پوشای خودم فرستاده شوند</label>}
       {jobs.map((j) => (
         <div key={j.id} className="rrow">
-          <div className="rthumb">{j.out ? <Pic g={{ image: j.useOriginal || !j.out.cutout ? j.out.photo : j.out.cutout, name: j.draft.name }} /> : <div className="pic"><span className="spinner dark" /></div>}</div>
+          <div className="rthumb">{j.out ? <Pic g={{ image: imageOf(j), name: j.draft.name }} /> : <div className="pic"><span className="spinner dark" /></div>}</div>
           <div className="grow" style={{ minWidth: 0 }}>
             {j.status === 'ready' ? <>
               <input className="bare" value={j.draft.name ?? ''} onChange={(e) => patch(j.id, (x) => ({ draft: { ...x.draft, name: e.target.value } }))} aria-label="نام" />
@@ -207,7 +210,7 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
             <div className="colors">{Object.entries(COLORS).map(([k, c]) => <button key={k} aria-label={c.label} title={c.label} className={'dot sm' + (j.draft.color === k ? ' on' : '')} style={{ background: c.hex }} onClick={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} />)}</div>
             <div className="chips wrap">{(Object.keys(SEASONS) as Season[]).map((x) => <button key={x} className={'chip' + (j.draft.season === x ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))}>{SEASONS[x]}</button>)}</div>
             <div className="chips wrap">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => { const on = j.draft.occasions?.includes(o); return <button key={o} className={'chip' + (on ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, occasions: on ? y.draft.occasions!.filter((z) => z !== o) : [...(y.draft.occasions ?? []), o] } }))}>{OCCASIONS[o].label}</button>; })}</div>
-            {j.out?.cutout && <label className="row small"><input type="checkbox" checked={!!j.useOriginal} onChange={(e) => patch(j.id, { useOriginal: e.target.checked })} />عکس اصلی بدون حذف پس‌زمینه</label>}
+            {j.out?.cutout && <div className="seg" role="radiogroup" aria-label="عکس لباس">{LOOKS.filter(([k]) => k !== 'pretty' || j.out?.pretty).map(([k, l]) => <button key={k} role="radio" aria-checked={(j.look ?? 'photo') === k} className={(j.look ?? 'photo') === k ? 'on' : ''} onClick={() => patch(j.id, { look: k })}>{l}</button>)}</div>}
           </div>}
         </div>
       ))}

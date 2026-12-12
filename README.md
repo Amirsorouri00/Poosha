@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and four M2 slices (on-device intake, product-link import, closet video scan, receipt import) are done.** Next: a model-based Prettify (needs the on-device vs GPU-server decision), then M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify) are done.** Next: M3.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -173,7 +173,32 @@ Checks run:
 Not run:
 
 - Real receipt photos.
-- The phone receipt screen on a device.
+- The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M2 Prettify, on the device, 2026-12-12** (the user chose on-device over a paid GPU server)
+
+- Every successful cut-out also gets a catalogue-style picture. The steps:
+  - The garment is straightened when its main axis tilts 2–20°.
+  - The light is evened out: a linear brightness gradient across the item is removed and its average colour kept.
+  - Edge pixels take the garment's own colour, so no background fringe remains.
+  - The item is centred on a light 4:5 tile (480×600) with a soft contact shadow.
+- Review has three choices per item: مرتب‌شده (default when the cut-out is confident), بدون پس‌زمینه, and عکس اصلی.
+- Classical image processing in `@poosha/core/prettify`: no model weights and no network, so it runs on the web and in Expo Go. It does not redraw creases or hidden parts. An on-device segmentation model could later improve edges on busy backgrounds; that needs licence and size review first.
+
+Checks run:
+
+- `npm test`: 19 pass, including 3 prettify tests:
+  - a 12° tilt is measured and corrected, and an upright item is left alone;
+  - a strong left-to-right lighting gradient is reduced by more than 60% with the average colour kept;
+  - the output is an opaque 4:5 tile with the plain ground in the corners and no dark halo from a dark floor.
+- Web at 390 px: 4 synthetic photos (tilted 5–12°, uneven light, 3 backgrounds) were processed in about 0.65 s in all. All were straightened exactly and review defaulted to مرتب‌شده. Nothing was saved.
+- Prettify takes about 17 ms per cut-out in Node.
+- Mobile: type-checks and bundles for iOS.
+
+Not run:
+
+- Real garment photos.
+- The phone review on a device.
 
 ## Product, business, and technical roadmap
 

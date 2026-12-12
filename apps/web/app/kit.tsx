@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { colorHex, type Garment } from '@poosha/core';
 import { analyze, type Analysis } from '@poosha/core/vision';
+import { prettify } from '@poosha/core/prettify';
 import { artKind, garmentSvg, icons, svgDataUri } from '@poosha/ui';
 
 export const P: Record<string, string> = {
@@ -55,7 +56,7 @@ export async function resize(file: File | string, max = 640): Promise<string> {
   return encode(c, false);
 }
 
-export interface Processed { photo: string; cutout: string | null; analysis: Omit<Analysis, 'image' | 'cutout'> & { ok: boolean; reason?: string; confidence: number } }
+export interface Processed { photo: string; cutout: string | null; pretty: string | null; analysis: Omit<Analysis, 'image' | 'cutout'> & { ok: boolean; reason?: string; confidence: number } }
 
 /** Clean one photo on this device: nothing is uploaded. */
 export async function processPhoto(file: File, max = 512): Promise<Processed> {
@@ -66,13 +67,17 @@ export async function processPhoto(file: File, max = 512): Promise<Processed> {
   const photo = encode(c, false);
   const data = x.getImageData(0, 0, c.width, c.height);
   const a = analyze({ width: data.width, height: data.height, data: data.data });
-  let cut: string | null = null;
+  let cut: string | null = null, pretty: string | null = null;
   if (a.image) {
     const [o, ox] = canvasOf(a.image.width, a.image.height);
     ox.putImageData(new ImageData(new Uint8ClampedArray(a.image.data), a.image.width, a.image.height), 0, 0);
     cut = encode(o, true);
+    const p = prettify(a.image).image;
+    const [q, qx] = canvasOf(p.width, p.height);
+    qx.putImageData(new ImageData(new Uint8ClampedArray(p.data), p.width, p.height), 0, 0);
+    pretty = encode(q, false);
   }
-  return { photo, cutout: cut, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, colorShare: a.colorShare, category: a.category, categoryConfidence: a.categoryConfidence } };
+  return { photo, cutout: cut, pretty, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, colorShare: a.colorShare, category: a.category, categoryConfidence: a.categoryConfidence } };
 }
 
 /**

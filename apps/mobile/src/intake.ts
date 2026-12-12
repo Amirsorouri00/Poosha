@@ -3,6 +3,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 import { analyze } from '@poosha/core/vision';
+import { prettify } from '@poosha/core/prettify';
 import { File, Paths } from 'expo-file-system';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
 import { groupFrames, isFrame, sampleTimes, scanFrame, type ScanFrame } from '@poosha/core/scan';
@@ -10,7 +11,7 @@ import { parseProductPage } from '@poosha/core/product';
 import type { Category, Garment } from '@poosha/core';
 
 export interface Processed {
-  photo: string; cutout: string | null;
+  photo: string; cutout: string | null; pretty: string | null;
   analysis: { ok: boolean; reason?: string; confidence: number; color: string; category: Category; categoryConfidence: number };
 }
 
@@ -54,9 +55,10 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const dec = UPNG.decode(b64ToBytes(png.base64!).buffer as ArrayBuffer);
   const rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
   const a = analyze({ width: dec.width, height: dec.height, data: rgba });
-  let cutout: string | null = null;
-  if (a.image) cutout = 'data:image/png;base64,' + bytesToB64(new Uint8Array(UPNG.encode([new Uint8Array(a.image.data).buffer as ArrayBuffer], a.image.width, a.image.height, 256)));
-  return { photo: jpg.uri, cutout, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, category: a.category, categoryConfidence: a.categoryConfidence } };
+  const toPng = (img: { width: number; height: number; data: Uint8Array | Uint8ClampedArray }) => 'data:image/png;base64,' + bytesToB64(new Uint8Array(UPNG.encode([new Uint8Array(img.data).buffer as ArrayBuffer], img.width, img.height, 256)));
+  let cutout: string | null = null, pretty: string | null = null;
+  if (a.image) { cutout = toPng(a.image); pretty = toPng(prettify(a.image).image); }
+  return { photo: jpg.uri, cutout, pretty, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, category: a.category, categoryConfidence: a.categoryConfidence } };
 }
 
 /** Photos picked in the add sheet, handed to the review screen. */
