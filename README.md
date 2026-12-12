@@ -180,7 +180,11 @@ Not run:
 - Review now has an engine panel. The free on-device method stays the default, and nothing changes unless the user picks an engine and taps «اجرا».
   - Photo cleanup: the on-device ISNet model (web only), GPU BiRefNet and Qwen Image Edit on fal.ai, and GPT Image on OpenAI.
   - Reading the garment (name, type, colour, occasions): the server's own Qwen, GPT or Claude. Claude only reads; it cannot make images.
-- Every hosted engine is off until its key is set on the server (`POOSHA_OPENAI_KEY`, `POOSHA_ANTHROPIC_KEY`, `POOSHA_FAL_KEY`; see `apps/api/.env.example`). `GET /ai/engines` lists only engines that have keys and never returns keys.
+- Every hosted engine is off until its key is set on the server in the API's environment:
+  - `POOSHA_OPENAI_KEY`: GPT reading and GPT Image cleanup.
+  - `POOSHA_ANTHROPIC_KEY`: Claude reading.
+  - `POOSHA_FAL_KEY`: GPU BiRefNet and Qwen Image Edit.
+  - Optional: `POOSHA_LLM_HOSTED=1` when `POOSHA_LLM_URL` is a hosted Qwen, so photos need consent. `POOSHA_OPENAI_URL` and `POOSHA_ANTHROPIC_URL` can point at a LiteLLM proxy; model names can be overridden with `POOSHA_OPENAI_VISION_MODEL`, `POOSHA_OPENAI_IMAGE_MODEL` and `POOSHA_ANTHROPIC_MODEL`. `GET /ai/engines` lists only engines that have keys and never returns keys.
 - `POST /ai/clean` and `POST /ai/read` need sign-in, accept only image data URLs, and refuse a hosted engine with 403 unless the request carries the user's consent. The review shows a consent box naming the services, and the run button stays off until it is ticked.
 - Each item shows which engine made its photo and reading. A failed engine shows the error and keeps the on-device result.
 - On-device model: ISNet general-use (Apache-2.0, about 170 MB) on onnxruntime-web (MIT), WebGPU when available, otherwise WebAssembly. The weights are not in the repository: `npm run fetch-model -w @poosha/web` downloads them into `apps/web/public/models` (gitignored). The phone offers only server engines, because Expo Go cannot load the model; it needs a custom build.
