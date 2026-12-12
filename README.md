@@ -195,9 +195,16 @@ Checks run:
 - Web at 375 px with the local API: the panel showed the free defaults and Qwen; running Qwen without sign-in showed the error on the item and kept the on-device result. The browser's API setting was reset afterwards.
 - `npm test` 19 pass; web and mobile type-check; mobile bundles for iOS.
 
+- On-device model, 2026-12-12: weights downloaded with `npm run fetch-model` (178,648,008 bytes, SHA-256 `60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a`). In Node (onnxruntime-web, WebAssembly, 1 thread) on 3 synthetic 720×900 photos, the garment-mask overlap (IoU) with the true shape was:
+  - navy jacket on a wood floor: ISNet 0.990, old method 0.976;
+  - white shirt on a light sheet: ISNet 0.934, old method failed;
+  - black shoes on a patterned rug: ISNet 0.985, old method 0.865.
+  - About 6.5 s per photo. ISNet kept part of a hard drop shadow on the white shirt.
+
 Not run:
 
-- The on-device model (weights not downloaded yet), any hosted engine with a real key, cost or speed per photo, real garment photos, and the phone's engine panel on a device.
+- The on-device model in a real browser: the hidden preview tab stalled, and inference currently runs on the page's main thread, so the page freezes while it works. A Web Worker would fix that.
+- Any hosted engine with a real key, cost or speed per photo, real garment photos, and the phone's engine panel on a device.
 
 **M2 Prettify, on the device, 2026-12-12** (the user chose on-device over a paid GPU server)
 
