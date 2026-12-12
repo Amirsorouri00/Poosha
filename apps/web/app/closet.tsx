@@ -7,7 +7,9 @@ import {
 } from '@poosha/core';
 import { draftName } from '@poosha/core/vision';
 import { parseReceipt, type ReceiptItem } from '@poosha/core/receipt';
-import { Icon, Pic, Sheet, processPhoto, scanVideo, type Processed } from './kit';
+import { Icon, Pic, Sheet, processPhoto, resize, scanVideo, type Processed } from './kit';
+import { DEVICE_MODEL, cleanOnDevice, cleanOnServer, deviceModelReady, loadChoice, saveChoice, type Choice, type Cleaned } from './engines';
+import type { Engine } from '@poosha/api-client';
 import { clientFor } from './api';
 
 type Up = (f: (x: State) => State, msg?: string) => void;
@@ -139,15 +141,26 @@ export function AddSheet({ close, start, manual, link, receipt }: { close: () =>
   );
 }
 
-type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; error?: string; open?: boolean };
-type Look = 'pretty' | 'cut' | 'photo';
-const LOOKS: [Look, string][] = [['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
-const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; error?: string; open?: boolean; ai?: Cleaned; aiError?: string; readBy?: string };
+type Look = 'ai' | 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+const hasLook = (j: Job, k: Look) => k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
 
 /** Processing queue + review: every item is checked by the user before it enters the closet. */
 export function Review({ files, seeds, close, up, api, vision }: { files: File[]; seeds?: Partial<Garment>[]; close: () => void; up: Up; api: string; vision: boolean }) {
   const [jobs, setJobs] = useState<Job[]>(() => files.map((f, i) => ({ id: `${Date.now()}-${i}`, file: f, seed: seeds?.[i], status: 'queued', draft: {} })));
   const [consent, setConsent] = useState(false);
+  const [choice, setChoice] = useState<Choice>(loadChoice);
+  const [avail, setAvail] = useState<{ clean: Engine[]; read: Engine[] }>({ clean: [], read: [] });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    (async () => {
+      const server = api ? await clientFor(api).ai.engines().catch(() => ({ clean: [], read: [] })) : { clean: [], read: [] };
+      const device = (await deviceModelReady()) ? [DEVICE_MODEL] : [];
+      setAvail({ clean: [...device, ...server.clean], read: server.read });
+    })();
+  }, [api]);
   const patch = (id: string, p: Partial<Job> | ((j: Job) => Partial<Job>)) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...(typeof p === 'function' ? p(j) : p) } : j)));
   useEffect(() => {
     let stop = false;
@@ -166,13 +179,27 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
     return () => { stop = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Optional: the vision model on the user's own Poosha server refines name and category, only with consent.
-  const refine = async () => {
-    if (!api) return;
+  const pick = (p: Partial<Choice>) => { const c = { ...choice, ...p }; setChoice(c); saveChoice(c); setConsent(false); };
+  const cleaner = avail.clean.find((x) => x.id === choice.clean), reader = avail.read.find((x) => x.id === choice.read);
+  const outside = [cleaner, reader].filter((x): x is Engine => !!x?.hosted);
+  // Runs the chosen engines on every ready item. Hosted engines only with the consent box ticked; failures keep the on-device result.
+  const runEngines = async () => {
+    setBusy(true);
     for (const j of jobs) {
       if (j.status !== 'ready' || !j.out) continue;
-      try { const t = await clientFor(api).ai.tag(j.out.photo); patch(j.id, (x) => ({ draft: { ...x.draft, ...t } })); } catch { /* keep on-device guess */ }
+      const big = await resize(j.file, 1024);
+      if (cleaner) {
+        try {
+          const ai = cleaner.id === DEVICE_MODEL.id ? await cleanOnDevice(big) : await cleanOnServer(api, big, cleaner.id, consent);
+          patch(j.id, { ai, look: 'ai', aiError: undefined });
+        } catch (e) { patch(j.id, { aiError: `${cleaner.label}: ${(e as Error).message}؛ نتیجه‌ی روی دستگاه نگه داشته شد.` }); }
+      }
+      if (reader) {
+        try { const { engine: _e, model, ...t } = await clientFor(api).ai.read(big, reader.id, consent); patch(j.id, (x) => ({ draft: { ...x.draft, ...t }, readBy: `${reader.label} (${model})` })); }
+        catch (e) { patch(j.id, (x) => ({ aiError: [x.aiError, `${reader.label}: ${(e as Error).message}`].filter(Boolean).join(' · ') })); }
+      }
     }
+    setBusy(false);
   };
   const ready = jobs.filter((j) => j.status === 'ready');
   const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
@@ -191,8 +218,17 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
       <h1 style={{ fontSize: 22 }}>{done < jobs.length ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}` : `${fa(ready.length)} لباس آماده است`}</h1>
       <p className="muted" style={{ marginTop: 2, fontSize: 13.5 }}>{seeds?.length ? 'نام، برند، دسته و رنگ از صفحه‌ی محصول خوانده شد و پس‌زمینه‌ی عکس روی همین دستگاه حذف شد. پیش از افزودن نگاهشان کن.' : 'پس‌زمینه روی همین دستگاه حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.'}</p>
       <div className="progress"><i style={{ width: `${(done / jobs.length) * 100}%` }} /></div>
-      {vision && api && <label className="row consent"><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); if (e.target.checked) refine(); }} disabled={done < jobs.length} />
-        دقیق‌تر کن: عکس‌ها برای تشخیص به سرور پوشای خودم فرستاده شوند</label>}
+      {(avail.clean.length > 0 || avail.read.length > 0) && <div className="engines">
+        <label>تمیز کردن عکس<select value={cleaner ? choice.clean : 'classic'} onChange={(e) => pick({ clean: e.target.value })}>
+          <option value="classic">روش ساده روی دستگاه · رایگان</option>
+          {avail.clean.map((x) => <option key={x.id} value={x.id}>{x.label}{x.hosted ? ' · روی سرور، پولی' : ' · رایگان، بدون ارسال'}</option>)}</select></label>
+        <label>تشخیص لباس<select value={reader ? choice.read : 'rules'} onChange={(e) => pick({ read: e.target.value })}>
+          <option value="rules">حدس روی دستگاه · رایگان</option>
+          {avail.read.map((x) => <option key={x.id} value={x.id}>{x.label}{x.hosted ? ' · سرویس بیرونی، پولی' : ' · سرور خودم'}</option>)}</select></label>
+        {outside.length > 0 && <label className="row consent"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          اجازه می‌دهم این عکس‌ها به {outside.map((x) => x.label).join(' و ')} فرستاده شوند. ممکن است برای هر عکس هزینه داشته باشد.</label>}
+        {(cleaner || reader) && <button className="pill" disabled={busy || done < jobs.length || (outside.length > 0 && !consent)} onClick={runEngines}>{busy ? 'در حال اجرا…' : `اجرا روی ${fa(ready.length)} لباس`}</button>}
+      </div>}
       {jobs.map((j) => (
         <div key={j.id} className="rrow">
           <div className="rthumb">{j.out ? <Pic g={{ image: imageOf(j), name: j.draft.name }} /> : <div className="pic"><span className="spinner dark" /></div>}</div>
@@ -200,7 +236,10 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
             {j.status === 'ready' ? <>
               <input className="bare" value={j.draft.name ?? ''} onChange={(e) => patch(j.id, (x) => ({ draft: { ...x.draft, name: e.target.value } }))} aria-label="نام" />
               <div className="muted small">{CATEGORIES[j.draft.category!]} · {colorLabel(j.draft.color!)} · {SEASONS[j.draft.season!]}</div>
-              {unsure(j) && <div className="warn"><Icon n="warn" s={14} />{!j.out!.analysis.ok ? j.out!.analysis.reason + ' عکس اصلی نگه داشته شد.' : j.out!.analysis.confidence < 0.5 ? 'لبه‌ی لباس مطمئن نیست؛ نتیجه را نگاه کن.' : 'دسته را بررسی کن.'}</div>}
+              {j.ai && <div className="muted small">عکس: {avail.clean.find((x) => x.id === j.ai!.engine)?.label ?? j.ai.engine}{j.readBy ? ` · تشخیص: ${j.readBy}` : ''}</div>}
+              {!j.ai && j.readBy && <div className="muted small">تشخیص: {j.readBy}</div>}
+              {j.aiError && <div className="warn"><Icon n="warn" s={14} />{j.aiError}</div>}
+              {unsure(j) && !j.ai && <div className="warn"><Icon n="warn" s={14} />{!j.out!.analysis.ok ? j.out!.analysis.reason + ' عکس اصلی نگه داشته شد.' : j.out!.analysis.confidence < 0.5 ? 'لبه‌ی لباس مطمئن نیست؛ نتیجه را نگاه کن.' : 'دسته را بررسی کن.'}</div>}
             </> : <div className="muted small">{j.status === 'error' ? j.error : j.status === 'working' ? 'در حال حذف پس‌زمینه…' : 'در صف'}</div>}
           </div>
           {j.status === 'ready' && <button className="ib soft" aria-label="ویرایش" onClick={() => patch(j.id, { open: !j.open })}><Icon n="pencil" s={18} /></button>}
@@ -210,7 +249,7 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
             <div className="colors">{Object.entries(COLORS).map(([k, c]) => <button key={k} aria-label={c.label} title={c.label} className={'dot sm' + (j.draft.color === k ? ' on' : '')} style={{ background: c.hex }} onClick={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} />)}</div>
             <div className="chips wrap">{(Object.keys(SEASONS) as Season[]).map((x) => <button key={x} className={'chip' + (j.draft.season === x ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))}>{SEASONS[x]}</button>)}</div>
             <div className="chips wrap">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => { const on = j.draft.occasions?.includes(o); return <button key={o} className={'chip' + (on ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, occasions: on ? y.draft.occasions!.filter((z) => z !== o) : [...(y.draft.occasions ?? []), o] } }))}>{OCCASIONS[o].label}</button>; })}</div>
-            {j.out?.cutout && <div className="seg" role="radiogroup" aria-label="عکس لباس">{LOOKS.filter(([k]) => k !== 'pretty' || j.out?.pretty).map(([k, l]) => <button key={k} role="radio" aria-checked={(j.look ?? 'photo') === k} className={(j.look ?? 'photo') === k ? 'on' : ''} onClick={() => patch(j.id, { look: k })}>{l}</button>)}</div>}
+            {(j.out?.cutout || j.ai) && <div className="seg" role="radiogroup" aria-label="عکس لباس">{LOOKS.filter(([k]) => hasLook(j, k)).map(([k, l]) => <button key={k} role="radio" aria-checked={(j.look ?? 'photo') === k} className={(j.look ?? 'photo') === k ? 'on' : ''} onClick={() => patch(j.id, { look: k })}>{l}</button>)}</div>}
           </div>}
         </div>
       ))}

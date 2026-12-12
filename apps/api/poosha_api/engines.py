@@ -1,0 +1,142 @@
+"""Optional AI engines for photo cleanup and garment reading. Every engine is off until its key is set on the server.
+
+Keys stay server-side (env vars), are never returned, and clients must send consent=true before a photo leaves for a
+hosted provider. Reading engines all speak the OpenAI chat format, so any of them can also point at a LiteLLM proxy.
+"""
+import base64, json, re
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import config as C
+from .ai import CATS, COLORS, OCCS
+from .auth import current_user
+
+router = APIRouter(prefix="/ai", tags=["ai"])
+env = C.env
+
+# Reading (garment type, colour, name): OpenAI-compatible chat endpoints.
+READERS = {
+    "qwen": {"label": "Qwen", "url": C.LLM_URL, "key": C.LLM_KEY, "model": C.VISION_MODEL, "hosted": env("LLM_HOSTED") == "1"},
+    "gpt": {"label": "GPT", "url": env("OPENAI_URL", "https://api.openai.com/v1"), "key": env("OPENAI_KEY"), "model": env("OPENAI_VISION_MODEL", "gpt-4.1-mini"), "hosted": True},
+    "claude": {"label": "Claude", "url": env("ANTHROPIC_URL", "https://api.anthropic.com/v1"), "key": env("ANTHROPIC_KEY"), "model": env("ANTHROPIC_MODEL", "claude-sonnet-5-5"), "hosted": True},
+}
+# Cleanup (a clean catalogue photo). fal.ai runs GPU models; OpenAI edits images. Claude cannot make images.
+FAL_KEY = env("FAL_KEY")
+CLEANERS = {
+    "gpu": {"label": "GPU (BiRefNet)", "ready": bool(FAL_KEY)},
+    "qwen-edit": {"label": "Qwen Image Edit", "ready": bool(FAL_KEY)},
+    "gpt-image": {"label": "GPT Image", "ready": bool(READERS["gpt"]["key"])},
+}
+CLEAN_PROMPT = ("Turn this into a clean e-commerce catalogue photo of the same single garment: front view, laid flat and "
+                "smoothed, even soft light, plain light grey background. Keep its exact colour, pattern, shape and details. "
+                "No person, hanger, text or other objects.")
+DATA_URL = re.compile(r"^data:image/(jpeg|png|webp);base64,")
+
+
+def _reader_ready(r: dict) -> bool:
+    # The local Qwen needs no key; hosted ones do.
+    return bool(r["key"]) or not r["hosted"]
+
+
+@router.get("/engines")
+def engines():
+    return {
+        "read": [{"id": k, "label": r["label"], "model": r["model"], "hosted": r["hosted"]} for k, r in READERS.items() if _reader_ready(r)],
+        "clean": [{"id": k, "label": c["label"], "hosted": True} for k, c in CLEANERS.items() if c["ready"]],
+    }
+
+
+class EngineBody(BaseModel):
+    image: str = Field(max_length=8_000_000)
+    engine: str
+    consent: bool = False
+
+
+def _check(body: EngineBody, hosted: bool):
+    if not DATA_URL.match(body.image):
+        raise HTTPException(422, "تصویر نامعتبر است")
+    if hosted and not body.consent:
+        raise HTTPException(403, "برای فرستادن عکس به سرویس بیرونی اجازه لازم است")
+
+
+def _fail(e: Exception):
+    raise HTTPException(503, f"سرویس در دسترس نیست: {type(e).__name__}")
+
+
+@router.post("/read")
+async def read(body: EngineBody, _: str = Depends(current_user)):
+    r = READERS.get(body.engine)
+    if not r or not _reader_ready(r):
+        raise HTTPException(404, "این موتور روی سرور فعال نیست")
+    _check(body, r["hosted"])
+    prompt = ("Identify the single main garment in this photo. Reply JSON only: "
+              f'{{"name":"short Persian name","category":one of {CATS},"color":one of {COLORS},"occasions":subset of {OCCS}}}')
+    payload = {"model": r["model"], "max_tokens": 300, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": body.image}}]}]}
+    headers = {"Authorization": f"Bearer {r['key']}"} if r["key"] else {}
+    if body.engine == "claude":
+        headers = {"x-api-key": r["key"], "anthropic-version": "2023-06-01", **headers}
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            res = await client.post(f"{r['url']}/chat/completions", json=payload, headers=headers)
+            res.raise_for_status()
+            text = res.json()["choices"][0]["message"]["content"]
+        data = json.loads(re.search(r"\{[\s\S]*\}", text).group(0))
+    except (httpx.HTTPError, KeyError, IndexError, AttributeError, ValueError) as e:
+        _fail(e)
+    out = {"engine": body.engine, "model": r["model"]}
+    if isinstance(data.get("name"), str):
+        out["name"] = data["name"][:40]
+    if data.get("category") in CATS:
+        out["category"] = data["category"]
+    if data.get("color") in COLORS:
+        out["color"] = data["color"]
+    if isinstance(data.get("occasions"), list):
+        out["occasions"] = [o for o in data["occasions"] if o in OCCS]
+    return out
+
+
+async def _fetch_data_url(client: httpx.AsyncClient, url: str) -> str:
+    if url.startswith("data:"):
+        return url
+    if not url.startswith("https://"):
+        raise HTTPException(502, "پاسخ سرویس نامعتبر بود")
+    res = await client.get(url)
+    res.raise_for_status()
+    kind = res.headers.get("content-type", "image/png").split(";")[0]
+    if kind not in ("image/png", "image/jpeg", "image/webp") or len(res.content) > 12_000_000:
+        raise HTTPException(502, "پاسخ سرویس نامعتبر بود")
+    return f"data:{kind};base64," + base64.b64encode(res.content).decode()
+
+
+@router.post("/clean")
+async def clean(body: EngineBody, _: str = Depends(current_user)):
+    c = CLEANERS.get(body.engine)
+    if not c or not c["ready"]:
+        raise HTTPException(404, "این موتور روی سرور فعال نیست")
+    _check(body, True)
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+            if body.engine == "gpt-image":
+                kind = DATA_URL.match(body.image).group(1)
+                raw = base64.b64decode(body.image.split(",", 1)[1])
+                res = await client.post(f"{READERS['gpt']['url']}/images/edits",
+                                        headers={"Authorization": f"Bearer {READERS['gpt']['key']}"},
+                                        data={"model": env("OPENAI_IMAGE_MODEL", "gpt-image-1"), "prompt": CLEAN_PROMPT, "size": "1024x1024", "quality": "medium"},
+                                        files={"image": (f"photo.{kind}", raw, f"image/{kind}")})
+                res.raise_for_status()
+                image = "data:image/png;base64," + res.json()["data"][0]["b64_json"]
+            else:
+                app, payload = ("fal-ai/birefnet/v2", {"image_url": body.image, "model": "General Use (Heavy)", "output_format": "png"}) \
+                    if body.engine == "gpu" else ("fal-ai/qwen-image-edit", {"image_url": body.image, "prompt": CLEAN_PROMPT})
+                res = await client.post(f"https://fal.run/{app}", json=payload, headers={"Authorization": f"Key {FAL_KEY}"})
+                res.raise_for_status()
+                j = res.json()
+                url = (j.get("image") or (j.get("images") or [{}])[0]).get("url", "")
+                image = await _fetch_data_url(client, url)
+    except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+        _fail(e)
+    # The GPU engine returns a transparent cut-out; the edit engines return a finished catalogue photo.
+    return {"image": image, "engine": body.engine, "cutout": body.engine == "gpu"}

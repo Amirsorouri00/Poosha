@@ -7,7 +7,8 @@
     "dev": "next dev",
     "prebuild": "node scripts/copy-ocr.mjs",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "fetch-model": "node scripts/fetch-model.mjs"
   },
   "dependencies": {
     "@poosha/api-client": "*",
@@ -16,6 +17,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fas": "^1.0.0",
     "next": "^16.5.1",
+    "onnxruntime-web": "^1.31.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tesseract.js": "^7.0.0"

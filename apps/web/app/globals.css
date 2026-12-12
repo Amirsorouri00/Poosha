@@ -152,6 +152,10 @@ h2 small { font-size: 13px; color: var(--muted); font-weight: 400; }
 .progress { height: 3px; background: var(--soft); border-radius: 2px; overflow: hidden; margin: 10px 0 4px; }
 .progress i { display: block; height: 100%; background: var(--ink); transition: width .3s; }
 .consent { font-size: 13px; margin: 10px 0; align-items: flex-start; }
+.engines { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border-radius: 16px; background: var(--card, #fff); border: 1px solid var(--line, #e7e5e0); font-size: 13.5px; }
+.engines > label:not(.consent) { display: grid; gap: 4px; }
+.engines select { font: inherit; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--line, #e7e5e0); background: transparent; color: inherit; }
+.engines .consent { margin: 0; }
 .rrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rthumb { width: 70px; flex: none; }
 .rthumb .pic { aspect-ratio: 5/6; background: var(--panel); border-radius: 4px; }

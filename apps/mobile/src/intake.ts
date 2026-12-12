@@ -46,6 +46,37 @@ export async function scanVideo(uri: string, durationMs: number, onProgress: (do
   return groupFrames(frames).map((g) => (g.best as ScanFrame & { uri: string }).uri);
 }
 
+type Img = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
+const toPng = (img: Img) => 'data:image/png;base64,' + bytesToB64(new Uint8Array(UPNG.encode([new Uint8Array(img.data).buffer as ArrayBuffer], img.width, img.height, 256)));
+
+/** Crops a transparent cut-out to its garment; null when almost nothing is left. */
+function cropAlpha(img: Img): Img | null {
+  const { width: w, height: h, data } = img;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0 || (x1 - x0) * (y1 - y0) < w * h * 0.01) return null;
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, out = new Uint8Array(cw * ch * 4);
+  for (let y = 0; y < ch; y++) out.set(data.subarray(((y + y0) * w + x0) * 4, ((y + y0) * w + x1 + 1) * 4), y * cw * 4);
+  return { width: cw, height: ch, data: out };
+}
+
+/** The photo as a 1024px JPEG data URL, for an engine the user chose and consented to. */
+export async function photoData(uri: string, max = 1024): Promise<string> {
+  const ctx = ImageManipulator.manipulate(uri);
+  ctx.resize({ width: max });
+  const out = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.88, base64: true });
+  return 'data:image/jpeg;base64,' + out.base64;
+}
+
+/** Server engine result → what the review shows. GPU cut-outs get the shared prettify step; edit engines are already finished. */
+export function finishServerClean(r: { image: string; cutout: boolean; engine: string }): { cutout: string | null; pretty: string; engine: string } {
+  if (!r.cutout) return { cutout: null, pretty: r.image, engine: r.engine };
+  const dec = UPNG.decode(b64ToBytes(r.image.split(',')[1]).buffer as ArrayBuffer);
+  const cut = cropAlpha({ width: dec.width, height: dec.height, data: new Uint8Array(UPNG.toRGBA8(dec)[0]) });
+  if (!cut) throw new Error('لباسی در عکس پیدا نشد');
+  return { cutout: toPng(cut), pretty: toPng(prettify(cut).image), engine: r.engine };
+}
+
 export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const ctx = ImageManipulator.manipulate(uri);
   ctx.resize({ width: max }); // keeps aspect; portrait photos are narrower than max on their short side
@@ -55,7 +86,6 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const dec = UPNG.decode(b64ToBytes(png.base64!).buffer as ArrayBuffer);
   const rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
   const a = analyze({ width: dec.width, height: dec.height, data: rgba });
-  const toPng = (img: { width: number; height: number; data: Uint8Array | Uint8ClampedArray }) => 'data:image/png;base64,' + bytesToB64(new Uint8Array(UPNG.encode([new Uint8Array(img.data).buffer as ArrayBuffer], img.width, img.height, 256)));
   let cutout: string | null = null, pretty: string | null = null;
   if (a.image) { cutout = toPng(a.image); pretty = toPng(prettify(a.image).image); }
   return { photo: jpg.uri, cutout, pretty, analysis: { ok: a.cutout.ok, reason: a.cutout.reason, confidence: a.cutout.confidence, color: a.color, category: a.category, categoryConfidence: a.categoryConfidence } };

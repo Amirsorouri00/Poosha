@@ -33,7 +33,7 @@ export function Sheet({ close, children, dark }: { close: () => void; children: 
   return <div className="sheet-bg" onClick={close}><div className={'sheet' + (dark ? ' dark' : '')} onClick={(e) => e.stopPropagation()} role="dialog"><div className="grab" />{children}</div></div>;
 }
 
-async function load(src: File | string): Promise<HTMLImageElement | ImageBitmap> {
+export async function load(src: File | string): Promise<HTMLImageElement | ImageBitmap> {
   if (typeof src !== 'string' && 'createImageBitmap' in window) return createImageBitmap(src, { imageOrientation: 'from-image' } as ImageBitmapOptions);
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   const img = new Image();
@@ -42,8 +42,8 @@ async function load(src: File | string): Promise<HTMLImageElement | ImageBitmap>
   return img;
 }
 
-function canvasOf(w: number, h: number) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })!] as const; }
-const encode = (c: HTMLCanvasElement, alpha: boolean) => {
+export function canvasOf(w: number, h: number) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })!] as const; }
+export const encode = (c: HTMLCanvasElement, alpha: boolean) => {
   const webp = c.toDataURL('image/webp', 0.86);
   return webp.startsWith('data:image/webp') ? webp : c.toDataURL(alpha ? 'image/png' : 'image/jpeg', 0.84);
 };

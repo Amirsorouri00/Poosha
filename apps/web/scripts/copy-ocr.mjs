@@ -15,3 +15,10 @@ const core = dirname(require.resolve('tesseract.js-core/package.json'));
 for (const f of ['tesseract-core-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js']) copyFileSync(join(core, f), join(out, 'core', f));
 for (const l of ['fas', 'eng']) copyFileSync(join(dirname(require.resolve(`@tesseract.js-data/${l}/package.json`)), '4.0.0_best_int', `${l}.traineddata.gz`), join(out, 'lang', `${l}.traineddata.gz`));
 console.log('ocr assets ->', out);
+
+// The on-device background model runs on onnxruntime-web (MIT). Its WebAssembly files are served from public/ort too.
+const ort = dirname(require.resolve('onnxruntime-web'));
+const ortOut = join(out, '..', 'ort');
+mkdirSync(ortOut, { recursive: true });
+for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) copyFileSync(join(ort, f), join(ortOut, f));
+console.log('onnx runtime ->', ortOut);

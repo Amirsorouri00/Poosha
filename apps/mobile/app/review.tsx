@@ -5,14 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { CATEGORIES, COLORS, SEASONS, colorLabel, fa, upsertGarment, type Category, type Garment, type Season } from '@poosha/core';
 import { draftName } from '@poosha/core/vision';
-import { pending, processPhoto, type Processed } from '../src/intake';
-import { useStore } from '../src/store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Engine } from '@poosha/api-client';
+import { finishServerClean, pending, photoData, processPhoto, type Processed } from '../src/intake';
+import { client, useStore } from '../src/store';
 import { C, Chip, Icon, IconBtn, Pic, Pill } from '../src/ui';
 
-type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; open?: boolean };
-type Look = 'pretty' | 'cut' | 'photo';
-const LOOKS: [Look, string][] = [['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
-const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; open?: boolean; ai?: { cutout: string | null; pretty: string; engine: string }; aiError?: string; readBy?: string };
+type Look = 'ai' | 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+const hasLook = (j: Job, k: Look) => k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
+const KEY = 'poosha.engines';
 
 export default function Review() {
   const { up } = useStore();
@@ -36,6 +40,35 @@ export default function Review() {
     return () => { stop = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Optional engines the Poosha server has keys for. The free on-device result stays unless the user runs one.
+  // (The on-device ISNet model needs a custom app build; Expo Go cannot load it, so the phone offers server engines.)
+  const [avail, setAvail] = useState<{ clean: Engine[]; read: Engine[] }>({ clean: [], read: [] });
+  const [choice, setChoice] = useState({ clean: 'classic', read: 'rules' });
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    client.ai.engines().then(setAvail).catch(() => {});
+    AsyncStorage.getItem(KEY).then((v) => v && setChoice((c) => ({ ...c, ...JSON.parse(v) }))).catch(() => {});
+  }, []);
+  const pick = (p: Partial<typeof choice>) => { const c = { ...choice, ...p }; setChoice(c); setConsent(false); AsyncStorage.setItem(KEY, JSON.stringify(c)).catch(() => {}); };
+  const cleaner = avail.clean.find((x) => x.id === choice.clean), reader = avail.read.find((x) => x.id === choice.read);
+  const outside = [cleaner, reader].filter((x): x is Engine => !!x?.hosted);
+  const runEngines = async () => {
+    setBusy(true);
+    for (const j of jobs) {
+      if (j.status !== 'ready') continue;
+      const big = await photoData(j.uri);
+      if (cleaner) {
+        try { patch(j.id, { ai: finishServerClean(await client.ai.clean(big, cleaner.id, consent)), look: 'ai', aiError: undefined }); }
+        catch (e) { patch(j.id, { aiError: `${cleaner.label}: ${(e as Error).message}؛ نتیجه‌ی روی گوشی نگه داشته شد.` }); }
+      }
+      if (reader) {
+        try { const { engine: _e, model, ...t } = await client.ai.read(big, reader.id, consent); patch(j.id, (x) => ({ draft: { ...x.draft, ...t }, readBy: `${reader.label} (${model})` })); }
+        catch (e) { patch(j.id, (x) => ({ aiError: [x.aiError, `${reader.label}: ${(e as Error).message}`].filter(Boolean).join(' · ') })); }
+      }
+    }
+    setBusy(false);
+  };
   const ready = jobs.filter((j) => j.status === 'ready');
   const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
   const save = () => {
@@ -56,6 +89,23 @@ export default function Review() {
         <Text style={{ fontSize: 22, fontWeight: '700', textAlign: 'left' }}>{done < jobs.length ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}` : `${fa(ready.length)} لباس آماده است`}</Text>
         <Text style={{ color: C.muted, fontSize: 13.5, marginTop: 2, textAlign: 'left' }}>{seeds?.length ? 'نام، برند، دسته و رنگ از صفحه‌ی محصول خوانده شد و پس‌زمینه‌ی عکس روی همین گوشی حذف شد. پیش از افزودن نگاهشان کن.' : 'پس‌زمینه روی همین گوشی حذف شد و دسته و رنگ از روی شکل و رنگ حدس زده شد. موارد علامت‌دار را نگاه کن.'}</Text>
         <View style={{ height: 3, backgroundColor: C.soft, borderRadius: 2, marginVertical: 10, overflow: 'hidden' }}><View style={{ height: 3, width: `${(done / Math.max(1, jobs.length)) * 100}%`, backgroundColor: C.ink }} /></View>
+        {(avail.clean.length > 0 || avail.read.length > 0) && <View style={{ gap: 8, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, marginBottom: 8 }}>
+          <Text style={{ fontSize: 12.5, color: C.muted, textAlign: 'left' }}>تمیز کردن عکس</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>
+            <Chip label="روش ساده · رایگان" on={!cleaner} onPress={() => pick({ clean: 'classic' })} />
+            {avail.clean.map((x) => <Chip key={x.id} label={`${x.label}${x.hosted ? ' · پولی' : ''}`} on={cleaner?.id === x.id} onPress={() => pick({ clean: x.id })} />)}
+          </View>
+          {avail.read.length > 0 && <><Text style={{ fontSize: 12.5, color: C.muted, textAlign: 'left' }}>تشخیص لباس</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>
+            <Chip label="حدس روی گوشی · رایگان" on={!reader} onPress={() => pick({ read: 'rules' })} />
+            {avail.read.map((x) => <Chip key={x.id} label={`${x.label}${x.hosted ? ' · پولی' : ''}`} on={reader?.id === x.id} onPress={() => pick({ read: x.id })} />)}
+          </View></>}
+          {outside.length > 0 && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent }} onPress={() => setConsent((c) => !c)} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+            <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.ink, backgroundColor: consent ? C.ink : 'transparent', marginTop: 1 }} />
+            <Text style={{ flex: 1, fontSize: 12.5, textAlign: 'left' }}>اجازه می‌دهم این عکس‌ها به {outside.map((x) => x.label).join(' و ')} فرستاده شوند. ممکن است برای هر عکس هزینه داشته باشد.</Text>
+          </Pressable>}
+          {(cleaner || reader) && <Pill small title={busy ? 'در حال اجرا…' : `اجرا روی ${fa(ready.length)} لباس`} disabled={busy || done < jobs.length || (outside.length > 0 && !consent)} onPress={runEngines} />}
+        </View>}
         {jobs.map((j) => {
           const a = j.out?.analysis;
           const warn = a ? (!a.ok ? `${a.reason} عکس اصلی نگه داشته شد.` : a.confidence < 0.5 ? 'لبه‌ی لباس مطمئن نیست؛ نتیجه را نگاه کن.' : a.categoryConfidence < 0.6 ? 'دسته را بررسی کن.' : '') : '';
@@ -67,7 +117,9 @@ export default function Review() {
                   {j.status === 'ready' ? <>
                     <TextInput value={j.draft.name} onChangeText={(name) => patch(j.id, (x) => ({ draft: { ...x.draft, name } }))} style={{ fontWeight: '600', fontSize: 14.5, textAlign: 'right', padding: 0 }} />
                     <Text style={{ fontSize: 12, color: C.muted, textAlign: 'left' }}>{CATEGORIES[j.draft.category!]} · {colorLabel(j.draft.color!)} · {SEASONS[j.draft.season!]}</Text>
-                    {warn ? <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center', marginTop: 2 }}><Icon n="warn" s={14} c={C.warn} /><Text style={{ color: C.warn, fontSize: 11.5, flex: 1, textAlign: 'left' }}>{warn}</Text></View> : null}
+                    {j.ai || j.readBy ? <Text style={{ fontSize: 11.5, color: C.muted, textAlign: 'left' }}>{[j.ai && `عکس: ${avail.clean.find((x) => x.id === j.ai!.engine)?.label ?? j.ai.engine}`, j.readBy && `تشخیص: ${j.readBy}`].filter(Boolean).join(' · ')}</Text> : null}
+                    {j.aiError ? <Text style={{ color: C.warn, fontSize: 11.5, textAlign: 'left' }}>{j.aiError}</Text> : null}
+                    {warn && !j.ai ? <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center', marginTop: 2 }}><Icon n="warn" s={14} c={C.warn} /><Text style={{ color: C.warn, fontSize: 11.5, flex: 1, textAlign: 'left' }}>{warn}</Text></View> : null}
                   </> : <Text style={{ fontSize: 12, color: C.muted, textAlign: 'left' }}>{j.status === 'error' ? 'این عکس باز نشد.' : j.status === 'working' ? 'در حال حذف پس‌زمینه…' : 'در صف'}</Text>}
                 </View>
                 {j.status === 'ready' && <IconBtn n="pencil" label="ویرایش" bg={C.soft} size={36} onPress={() => patch(j.id, { open: !j.open })} />}
@@ -77,7 +129,7 @@ export default function Review() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(CATEGORIES) as Category[]).map((c) => <Chip key={c} label={CATEGORIES[c]} on={j.draft.category === c} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, category: c } }))} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{Object.entries(COLORS).map(([k, c]) => <Pressable key={k} accessibilityLabel={c.label} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: c.hex, borderWidth: j.draft.color === k ? 3 : 1, borderColor: j.draft.color === k ? C.ink : C.line }} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(SEASONS) as Season[]).map((x) => <Chip key={x} label={SEASONS[x]} on={j.draft.season === x} onPress={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))} />)}</View>
-                {j.out?.cutout && <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>{LOOKS.filter(([k]) => k !== 'pretty' || j.out?.pretty).map(([k, l]) => <Chip key={k} label={l} on={(j.look ?? 'photo') === k} onPress={() => patch(j.id, { look: k })} />)}</View>}
+                {(j.out?.cutout || j.ai) && <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>{LOOKS.filter(([k]) => hasLook(j, k)).map(([k, l]) => <Chip key={k} label={l} on={(j.look ?? 'photo') === k} onPress={() => patch(j.id, { look: k })} />)}</View>}
               </View>}
             </View>);
         })}

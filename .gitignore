@@ -17,3 +17,5 @@ media/
 design/m1/project/
 *.tsbuildinfo
 apps/web/public/ocr/
+apps/web/public/ort/
+apps/web/public/models/

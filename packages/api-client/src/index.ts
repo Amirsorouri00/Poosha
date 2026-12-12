@@ -9,6 +9,8 @@ export interface User { id: string; email: string | null; phone: string | null; 
 export interface Session { access: string; refresh: string; expiresIn: number; user: User }
 export interface KV { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; remove(k: string): Promise<void> }
 export interface AiStatus { text: boolean; vision: boolean; model?: string; visionModel?: string }
+export interface Engine { id: string; label: string; hosted: boolean; model?: string }
+export interface Engines { read: Engine[]; clean: Engine[] }
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -108,6 +110,11 @@ export function createClient(baseUrl: string, kv: KV) {
       },
       /** Only call after the user consented to sending this photo to their Poosha server. */
       tag: (image: string) => call<Partial<Garment>>('/ai/tag', { image }),
+      /** Engines the server has keys for. Keys never reach the client. */
+      engines: () => call<Engines>('/ai/engines', undefined, {}, false),
+      /** consent must reflect the user's explicit yes for hosted engines; the server refuses without it. */
+      read: (image: string, engine: string, consent: boolean) => call<Partial<Garment> & { engine: string; model: string }>('/ai/read', { image, engine, consent }),
+      clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
     },
     sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
   };

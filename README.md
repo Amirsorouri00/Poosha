@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify) are done.** Next: M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** Next: M3.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,26 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M2 AI engines for photos and reading, 2026-12-12** (the user found the classical Prettify too weak and asked for on-device, paid GPU and GPT/Claude/Qwen options)
+
+- Review now has an engine panel. The free on-device method stays the default, and nothing changes unless the user picks an engine and taps «اجرا».
+  - Photo cleanup: the on-device ISNet model (web only), GPU BiRefNet and Qwen Image Edit on fal.ai, and GPT Image on OpenAI.
+  - Reading the garment (name, type, colour, occasions): the server's own Qwen, GPT or Claude. Claude only reads; it cannot make images.
+- Every hosted engine is off until its key is set on the server (`POOSHA_OPENAI_KEY`, `POOSHA_ANTHROPIC_KEY`, `POOSHA_FAL_KEY`; see `apps/api/.env.example`). `GET /ai/engines` lists only engines that have keys and never returns keys.
+- `POST /ai/clean` and `POST /ai/read` need sign-in, accept only image data URLs, and refuse a hosted engine with 403 unless the request carries the user's consent. The review shows a consent box naming the services, and the run button stays off until it is ticked.
+- Each item shows which engine made its photo and reading. A failed engine shows the error and keeps the on-device result.
+- On-device model: ISNet general-use (Apache-2.0, about 170 MB) on onnxruntime-web (MIT), WebGPU when available, otherwise WebAssembly. The weights are not in the repository: `npm run fetch-model -w @poosha/web` downloads them into `apps/web/public/models` (gitignored). The phone offers only server engines, because Expo Go cannot load the model; it needs a custom build.
+
+Checks run:
+
+- API via TestClient: engines list only key-holding engines; no sign-in → 401; hosted engine without consent → 403; engine without key → 404; non-data-URL image → 422. No paid or external call was made.
+- Web at 375 px with the local API: the panel showed the free defaults and Qwen; running Qwen without sign-in showed the error on the item and kept the on-device result. The browser's API setting was reset afterwards.
+- `npm test` 19 pass; web and mobile type-check; mobile bundles for iOS.
+
+Not run:
+
+- The on-device model (weights not downloaded yet), any hosted engine with a real key, cost or speed per photo, real garment photos, and the phone's engine panel on a device.
 
 **M2 Prettify, on the device, 2026-12-12** (the user chose on-device over a paid GPU server)
 
