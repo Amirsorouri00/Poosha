@@ -65,6 +65,37 @@ def _fail(e: Exception):
     raise HTTPException(503, f"سرویس در دسترس نیست: {type(e).__name__}")
 
 
+async def _vision(body: "EngineBody", prompt: str) -> dict:
+    r = READERS.get(body.engine)
+    if not r or not _reader_ready(r):
+        raise HTTPException(404, "این موتور روی سرور فعال نیست")
+    _check(body, r["hosted"])
+    payload = {"model": r["model"], "max_tokens": 400, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": body.image}}]}]}
+    headers = {"Authorization": f"Bearer {r['key']}"} if r["key"] else {}
+    if body.engine == "claude":
+        headers = {"x-api-key": r["key"], "anthropic-version": "2023-06-01", **headers}
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            res = await client.post(f"{r['url']}/chat/completions", json=payload, headers=headers)
+            res.raise_for_status()
+            text = res.json()["choices"][0]["message"]["content"]
+        return json.loads(re.search(r"\{[\s\S]*\}", text).group(0))
+    except (httpx.HTTPError, KeyError, IndexError, AttributeError, ValueError) as e:
+        _fail(e)
+
+
+@router.post("/pieces")
+async def pieces(body: EngineBody, _: str = Depends(current_user)):
+    """Lists the garments worn in an inspiration photo. Clients validate categories and colours again."""
+    data = await _vision(body, "List every garment and shoe worn in this outfit photo. Reply JSON only: "
+                               f'{{"pieces":[{{"category":one of {CATS},"color":one of {COLORS}}}]}}')
+    items = data.get("pieces") if isinstance(data, dict) else None
+    out = [{"category": p["category"], "color": p["color"]} for p in (items or [])
+           if isinstance(p, dict) and p.get("category") in CATS and p.get("color") in COLORS][:8]
+    return {"pieces": out, "engine": body.engine, "model": READERS[body.engine]["model"]}
+
+
 @router.post("/read")
 async def read(body: EngineBody, _: str = Depends(current_user)):
     r = READERS.get(body.engine)

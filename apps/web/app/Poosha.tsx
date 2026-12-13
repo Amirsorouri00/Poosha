@@ -11,7 +11,8 @@ import { AddSheet, Closet, ItemPage, ReceiptSheet, Review } from './closet';
 import { parseProductPage } from '@poosha/core/product';
 import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
 import { MONTHS, WEEKDAYS, addToDay, entriesOn, monthGrid, monthStats, shiftMonth, toJalali } from '@poosha/core/calendar';
-import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
+import { Discover } from './discover';
+import { Dock, FlatLay, Header, Today, type Tab } from './today';
 import { Trips } from './trips';
 import { AddToCollection, Collections } from './collections';
 import type { User } from '@poosha/api-client';
@@ -72,7 +73,7 @@ export default function Poosha() {
       <Header name={s.profile.name} onDate={() => setTab('plan')} onAvatar={() => setProfile(true)} />
 
       {tab === 'today' && <Today s={s} up={up} byId={byId} go={setTab} />}
-      {tab === 'discover' && <Discover />}
+      {tab === 'discover' && <Discover s={s} up={up} byId={byId} api={api} />}
       {tab === 'closet' && <Closet s={s} open={setView} onAdd={() => setAdding(true)} up={up} />}
       {tab === 'stylist' && <Stylist s={s} up={up} byId={byId} api={api} ai={ai} locks={locks} setLocks={setLocks} />}
       {tab === 'lookbook' && <Looks s={s} up={up} byId={byId} go={setTab} />}

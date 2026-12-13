@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). Next: M5.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover is done; next is the wishlist.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,26 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M5 Discover: recreate an inspiration photo from your closet, 2026-12-13**
+
+- `@poosha/core/inspo`:
+  - `piecesFromPhoto` makes a rough on-device guess (top, bottom and shoes colour bands of a full-length photo against its background). The user corrects or adds pieces before matching.
+  - `matchCloset` finds an owned piece of the same category with the same or a close colour (Lab distance), or gives an honest no-match. `recreate` builds the look and names what it still lacks.
+  - `shopMatches` returns similar items from `SAMPLE_SHOP`, a synthetic catalogue labelled «فروشگاه نمونه»: no prices, no stock, always "similar", never "exact".
+- API: `POST /ai/pieces` lists the garments in a photo with a vision engine (GPT, Claude or a vision-capable Qwen). It has the same guards as `/ai/read`: sign-in, a key on the server, consent for hosted engines and a data-URL image. Categories and colours are validated on the server and again in the client.
+- Web and mobile Discover replace «به‌زودی». You pick a photo, edit the pieces, see closet matches with same/close/none, save the recreated look to the Lookbook, and see labelled sample shop items.
+
+Checks run:
+
+- `npm test`: 35 pass. A synthetic navy/grey/black outfit reads back as top navy, bottom grey and shoes black. Matches are owned pieces only. Red trousers get the honest no-match while sample shop items stay labelled with no price. Model output with unknown categories or colours is dropped.
+- API guards with TestClient: 401 without sign-in, 404 for an engine without a key, 422 for a non-data-URL image. The local qwen2.5:7b gives 503, because it is a text-only model.
+- Web at 375 px with a synthetic photo (navy top, grey trousers, red shoes): pieces were read as navy/grey/red. Trousers were the same colour, the top matched a close colour (black T-shirt; the sample closet has no navy top), the red shoes got the honest no-match with «کم دارد: کفش», and sample shop items were labelled. The test data was restored afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- A real inspiration photo (the on-device guess is rough on busy backgrounds), a vision model end to end (no vision key, and the local Qwen is text-only), Discover on a device, the wishlist, price alerts and real retailer feeds (these need authorised feeds).
 
 **M4 Collections, 2026-12-13**
 

@@ -114,6 +114,7 @@ export function createClient(baseUrl: string, kv: KV) {
       engines: () => call<Engines>('/ai/engines', undefined, {}, false),
       /** consent must reflect the user's explicit yes for hosted engines; the server refuses without it. */
       read: (image: string, engine: string, consent: boolean) => call<Partial<Garment> & { engine: string; model: string }>('/ai/read', { image, engine, consent }),
+      pieces: (image: string, engine: string, consent: boolean) => call<{ pieces: { category: string; color: string }[]; engine: string; model: string }>('/ai/pieces', { image, engine, consent }),
       clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
     },
     sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),

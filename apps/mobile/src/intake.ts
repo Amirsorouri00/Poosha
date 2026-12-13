@@ -18,7 +18,7 @@ export interface Processed {
 const b64ToBytes = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 const bytesToB64 = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
 
-async function decode(uri: string, max: number) {
+export async function decode(uri: string, max: number) {
   const ctx = ImageManipulator.manipulate(uri);
   ctx.resize({ width: max });
   const ref = await ctx.renderAsync();
