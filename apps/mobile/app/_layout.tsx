@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider } from '../src/store';
+import { ReminderSync } from '../src/reminders';
 import { C } from '../src/ui';
 
 I18nManager.allowRTL(true);
@@ -13,6 +14,7 @@ export default function Root() {
     <SafeAreaProvider>
       <StoreProvider>
         <StatusBar style="dark" />
+        <ReminderSync />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />

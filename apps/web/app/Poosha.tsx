@@ -322,6 +322,8 @@ function Profile({ s, up, close, api, setApi, ai, account }: { s: State; up: Up;
         <label className="field"><span>آدرس سرور پوشا</span><input className="input" dir="ltr" value={url} placeholder="http://127.0.0.1:8000" onChange={(e) => setUrl(e.target.value)} /></label>
         <button className="btn ghost" onClick={() => setApi(url.trim())}>ذخیره و بررسی</button>
       </div>
+      <h2>یادآورها</h2>
+      <p className="muted small">یادآور استایل روزانه و شب قبل از سفر در اپ گوشی است و روی خود گوشی زمان‌بندی می‌شود. هشدار کاهش قیمت تا وصل شدن فید مجاز فروشگاه خاموش است.</p>
       <h2>داده‌ها</h2>
       <div className="row wrap">
         <button className="btn ghost" onClick={exportData}>خروجی JSON</button>

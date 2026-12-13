@@ -175,6 +175,27 @@ Not run:
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
 
+**M8 Reminders on the device, 2026-12-13**
+
+- `@poosha/core/notify`: `planReminders` builds the next reminders from the user's own data.
+  - A daily outfit reminder at the chosen time. It names the planned looks for that day when there are any, and opens the calendar when tapped.
+  - A reminder at 20:00 the evening before each trip with the packing count («چمدان: X از Y»). It opens that trip.
+  - Past times are skipped, and the list is capped at 60 because iOS keeps at most 64 pending notifications.
+- Mobile: `expo-notifications` local notifications only. There is no push token, no push server and no Expo push service, so nothing leaves the phone.
+  - Settings are in Profile → «یادآورها»: a daily reminder (07:00–10:00) and trip-eve reminders. Permission is asked only when one is turned on. The next reminder time is shown.
+  - Reminders are rescheduled automatically after any data change.
+- Price-drop reminders are off without an authorised feed, and the app says so. Social notifications wait for M7.
+- Web: a note in Profile says reminders live in the phone app.
+
+Checks run:
+
+- `npm test`: 37 pass. Off gives none. Daily 08:30 skips today when it has passed and names a planned «جلسه» look. The trip reminder is set for the evening before with the packing text. The list stays at or below 60 over 200 days.
+- Mobile type-checks and bundles for iOS. `expo-notifications` ~58.1.11 was added with `npx expo install`.
+
+Not run:
+
+- A notification firing on a device, tapping it to open a screen, and the permission prompt on iOS. Remote push was not built, by design.
+
 **M5 Wishlist: style a piece with your closet before buying, 2026-12-13**
 
 - `@poosha/core/wish`:

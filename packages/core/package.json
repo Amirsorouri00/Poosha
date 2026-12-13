@@ -18,6 +18,7 @@
     "./trip": "./src/trip.ts",
     "./collection": "./src/collection.ts",
     "./inspo": "./src/inspo.ts",
-    "./wish": "./src/wish.ts"
+    "./wish": "./src/wish.ts",
+    "./notify": "./src/notify.ts"
   }
 }

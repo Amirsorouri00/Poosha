@@ -5,6 +5,7 @@ import { LookCard } from '../src/ui';
 import { clearSamples, fa, faDate, unsaveLook } from '@poosha/core';
 import { client, useStore } from '../src/store';
 import { Btn, Screen, st } from '../src/ui';
+import { ReminderSettings } from '../src/reminders';
 
 export default function Me() {
   const { s, up, byId, user, sync, status, lastSync } = useStore();
@@ -13,6 +14,7 @@ export default function Me() {
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
       <Screen>
         <View style={[st.row, { justifyContent: 'space-between' }]}><Text style={st.h1}>نمایه</Text><Text onPress={() => router.back()} style={{ fontSize: 22 }}>✕</Text></View>
+        <ReminderSettings />
         <View style={st.card}>
           {user ? (
             <>
