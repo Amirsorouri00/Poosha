@@ -13,6 +13,7 @@
     "./receipt": "./src/receipt.ts",
     "./prettify": "./src/prettify.ts",
     "./weather": "./src/weather.ts",
-    "./chat": "./src/chat.ts"
+    "./chat": "./src/chat.ts",
+    "./calendar": "./src/calendar.ts"
   }
 }

@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). Next: M4.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). M4 in progress: the calendar is done; next are collections and trips.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,26 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M4 Calendar: Persian month, several looks a day, monthly stats, 2026-12-13**
+
+- `@poosha/core/calendar`: Jalali↔Gregorian conversion with the standard 33-year arithmetic, without Intl, so it is identical on web and Hermes. Also month grids starting on Saturday, month navigation and per-day entries.
+- Days hold several looks. «برای امروز», planning and «پوشیدم» add to a day instead of replacing it; the same look twice on one day is ignored, and «پوشیدم» marks the matching planned look worn or logs a new one.
+- Web and mobile calendars show a month grid with dots (filled = worn, outline = planned) and today outlined. Tapping a day opens a sheet: its looks, «پوشیدم» for past or present days, remove, and add from the lookbook as a plan or as worn.
+- Monthly stats: outfits and days logged, the 3 most worn pieces, and the pieces owned that month but not worn. Sample items are left out.
+
+Checks run:
+
+- `npm test`: 28 pass, including 3 calendar tests:
+  - known dates (1 Farvardin 1404 = 2025-03-21; 22 Azar 1405 = 2026-12-13), the leap 30 Esfand 1403, and a round trip every 13 days over 2024–2026;
+  - 1 Dey 1405 sits in the Tuesday column;
+  - two looks on one day plus a duplicate, and monthly most/least worn.
+- Web at 375 px with sample data: Azar 1405 showed 22 under ی (Sunday). Logging a worn look and planning a second one on the same day gave two dots and «۱ استایل در ۱ روز ثبت شد» with the most-worn pieces. The test data was restored afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- The phone calendar on a device, and months outside 1404–1405 in the UI.
 
 **M3 Real-model check: Qwen 2.5 7B on this Mac, 2026-12-13**
 

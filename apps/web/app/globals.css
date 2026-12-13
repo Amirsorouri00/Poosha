@@ -259,3 +259,19 @@ h2.sec { font-size: 17px; margin: 24px 0 10px; }
 .bubble.them { justify-self: end; width: 100%; max-width: 100%; background: var(--card, #fff); border: 1px solid var(--line, #e7e5e0); border-end-end-radius: 6px; }
 .ask.sticky { position: sticky; bottom: 92px; z-index: 5; }
 .ask .btn svg { transform: scaleX(-1); }
+.calhead { display: flex; align-items: center; justify-content: space-between; }
+.calhead h1 { margin: 0; font-size: 22px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
+.cal .wd { text-align: center; font-size: 12px; color: var(--muted, #777); padding: 4px 0; }
+.cday { aspect-ratio: 1 / 1.05; border-radius: 12px; background: var(--card, #fff); border: 1px solid transparent; display: grid; place-items: center; align-content: center; gap: 3px; padding: 0; font: inherit; color: inherit; }
+.cday b { font-size: 15px; font-weight: 500; }
+.cday.today { border-color: var(--ink, #111); }
+.cday.today b { font-weight: 800; }
+.cday.sel { background: var(--ink, #111); color: #fff; }
+.cdots { display: flex; gap: 3px; height: 6px; }
+.cdots i, .dot-w, .dot-p { width: 6px; height: 6px; border-radius: 3px; display: inline-block; }
+.cdots i.w, .dot-w { background: currentColor; }
+.cdots i.p, .dot-p { border: 1.3px solid currentColor; box-sizing: border-box; }
+.statrow { display: flex; gap: 10px; overflow-x: auto; padding: 8px 0 12px; }
+.stat { width: 78px; flex: none; display: grid; gap: 3px; font-size: 12px; text-align: center; }
+.stat .pic { height: 78px; border-radius: 10px; }

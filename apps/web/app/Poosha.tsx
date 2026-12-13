@@ -10,6 +10,7 @@ import { Icon, Pic, Sheet, resize } from './kit';
 import { AddSheet, Closet, ItemPage, ReceiptSheet, Review } from './closet';
 import { parseProductPage } from '@poosha/core/product';
 import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
+import { MONTHS, WEEKDAYS, addToDay, entriesOn, monthGrid, monthStats, shiftMonth, toJalali } from '@poosha/core/calendar';
 import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
 import type { User } from '@poosha/api-client';
 
@@ -236,24 +237,52 @@ function Looks({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab)
 
 // ---------- Plan ----------
 function Plan({ s, up, byId }: { s: State; up: Up; byId: ById }) {
-  const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i - 3); return today(d); });
-  const [pickFor, setPickFor] = useState<string | null>(null);
+  const now = toJalali(today());
+  const [m, setM] = useState({ jy: now.jy, jm: now.jm });
+  const [day, setDay] = useState<string | null>(null);
+  const [adding, setAdding] = useState<'plan' | 'log' | null>(null);
+  const weeks = monthGrid(m.jy, m.jm), st = monthStats(s, m.jy, m.jm);
+  const on = (d: string) => entriesOn(s, d);
   return (
     <>
-      <h1>تقویم</h1>
-      <p className="muted" style={{ marginTop: 0 }}>برنامه‌ی پوشش و تاریخچه‌ی پوشیدن</p>
-      <div className="card">{days.map((d) => { const p = s.plan.find((x) => x.date === d); return (
-        <div key={d} className="day" style={d === today() ? { background: 'var(--soft)', margin: '0 -16px', padding: '12px 16px' } : undefined}>
-          <div className="d"><b>{faDate(d, { day: 'numeric' })}</b><span>{faDate(d, { weekday: 'short' })}</span></div>
-          <div className="grow">{p ? <><div>{p.title}</div>{p.worn && <span className="src ai">پوشیده شد</span>}</> : <span className="muted">—</span>}</div>
-          {p ? <><div className="mini">{p.ids.slice(0, 3).map((id) => <Pic key={id} g={byId(id)} />)}</div>
-            <button aria-label="حذف" onClick={() => up((x) => unplan(x, p.id))}><Icon n="close" s={16} /></button></>
-            : <button className="chip" disabled={!s.saved.length} onClick={() => setPickFor(d)}>+ استایل</button>}
-        </div>); })}</div>
-      {!s.saved.length && <p className="muted" style={{ fontSize: 13 }}>برای برنامه‌ریزی، ابتدا یک استایل ذخیره کن.</p>}
-      {pickFor && <Sheet close={() => setPickFor(null)}>
-        <h2 style={{ marginTop: 0 }}>{faDate(pickFor)}</h2>
-        {s.saved.map((l) => <button key={l.id} style={{ display: 'block', width: '100%', textAlign: 'start' }} onClick={() => { up((x) => planLook(x, pickFor, l.ids, l.title), 'برنامه‌ریزی شد'); setPickFor(null); }}><LookCard look={l} byId={byId} compact /></button>)}
+      <div className="calhead">
+        <button className="ib" aria-label="ماه قبل" onClick={() => setM(shiftMonth(m.jy, m.jm, -1))}><Icon n="back" s={20} /></button>
+        <h1>{MONTHS[m.jm - 1]} {fa(m.jy)}</h1>
+        <button className="ib" aria-label="ماه بعد" onClick={() => setM(shiftMonth(m.jy, m.jm, 1))} style={{ transform: 'scaleX(-1)' }}><Icon n="back" s={20} /></button>
+      </div>
+      <div className="cal" role="grid" aria-label="تقویم ماه">
+        {WEEKDAYS.map((w) => <span key={w} className="wd">{w}</span>)}
+        {weeks.flat().map((d, i) => d ? (
+          <button key={d} className={'cday' + (d === today() ? ' today' : '') + (d === day ? ' sel' : '')} onClick={() => setDay(d)} aria-label={faDate(d)}>
+            <b>{fa(toJalali(d).jd)}</b>
+            <span className="cdots">{on(d).slice(0, 3).map((p) => <i key={p.id} className={p.worn ? 'w' : 'p'} />)}</span>
+          </button>) : <span key={'x' + i} />)}
+      </div>
+      <p className="muted small" style={{ margin: '6px 2px 0' }}><i className="dot-w" /> پوشیده · <i className="dot-p" /> برنامه</p>
+      <h2 className="sec">آمار {MONTHS[m.jm - 1]}</h2>
+      <div className="card">
+        {st.outfits ? <>
+          <p style={{ marginTop: 0 }}>{fa(st.outfits)} استایل در {fa(st.days)} روز ثبت شد.</p>
+          <b className="small">پرکاربردترین</b>
+          <div className="statrow">{st.most.map(({ g, n }) => <div key={g.id} className="stat"><Pic g={g} /><span>{g.name}</span><small className="muted">{fa(n)} بار</small></div>)}</div>
+        </> : <p className="muted" style={{ marginTop: 0 }}>این ماه هنوز چیزی ثبت نشده. روی یک روز بزن و «پوشیدم» را ثبت کن.</p>}
+        {st.least.length > 0 && <><b className="small">این ماه پوشیده نشد ({fa(st.unworn)})</b>
+          <div className="statrow">{st.least.map((g) => <div key={g.id} className="stat"><Pic g={g} /><span>{g.name}</span></div>)}</div></>}
+      </div>
+      {day && <Sheet close={() => { setDay(null); setAdding(null); }}>
+        <h2 style={{ marginTop: 4 }}>{faDate(day)}</h2>
+        {on(day).length ? on(day).map((p) => <div key={p.id} className="drow">
+          <div className="mini">{p.ids.slice(0, 3).map((id) => <Pic key={id} g={byId(id)} />)}</div>
+          <div className="grow"><b>{p.title}</b><div className="muted small">{p.worn ? 'پوشیده شد' : 'برنامه'}</div></div>
+          {!p.worn && day <= today() && <button className="btn line" onClick={() => up((x) => markWorn(x, p.ids, day), 'ثبت شد')}>پوشیدم</button>}
+          <button className="ib" aria-label="حذف" onClick={() => up((x) => unplan(x, p.id))}><Icon n="close" s={16} /></button>
+        </div>) : <p className="muted">برای این روز چیزی نیست.</p>}
+        {!adding && <div className="row" style={{ marginTop: 12, gap: 8 }}>
+          <button className="pill grow" disabled={!s.saved.length} onClick={() => setAdding('plan')}>+ برنامه از لوک‌بوک</button>
+          {day <= today() && <button className="pill outline" disabled={!s.saved.length} onClick={() => setAdding('log')}>ثبت پوشیده</button>}
+        </div>}
+        {!s.saved.length && <p className="muted small">برای افزودن، ابتدا یک استایل در لوک‌بوک ذخیره کن.</p>}
+        {adding && s.saved.map((l) => <button key={l.id} style={{ display: 'block', width: '100%', textAlign: 'start' }} onClick={() => { up((x) => adding === 'log' ? markWorn(x, l.ids, day) : addToDay(x, day, l.ids, l.title, uid()), adding === 'log' ? 'ثبت شد' : 'برنامه‌ریزی شد'); setAdding(null); }}><LookCard look={l} byId={byId} compact /></button>)}
       </Sheet>}
     </>
   );

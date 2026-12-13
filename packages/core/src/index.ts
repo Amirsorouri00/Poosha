@@ -173,14 +173,17 @@ export function saveLook(s: State, look: Look): State {
 }
 export function unsaveLook(s: State, id: string): State { return { ...s, saved: s.saved.filter((l) => l.id !== id) }; }
 export function planLook(s: State, date: string, ids: string[], title: string): State {
-  const others = s.plan.filter((p) => p.date !== date);
-  return { ...s, plan: [...others, { id: uid(), date, ids, title, worn: false }].sort((a, b) => a.date.localeCompare(b.date)) };
+  // Days can hold several looks; the same look twice on one day is ignored.
+  if (s.plan.some((p) => p.date === date && lookKey(p.ids) === lookKey(ids))) return s;
+  return { ...s, plan: [...s.plan, { id: uid(), date, ids, title, worn: false }].sort((a, b) => a.date.localeCompare(b.date)) };
 }
 export function unplan(s: State, id: string): State { return { ...s, plan: s.plan.filter((p) => p.id !== id) }; }
 export function markWorn(s: State, ids: string[], date = today()): State {
-  const plan = s.plan.some((p) => p.date === date)
-    ? s.plan.map((p) => (p.date === date ? { ...p, ids, worn: true } : p))
-    : [...s.plan, { id: uid(), date, ids, title: 'پوشیده شد', worn: true }];
+  // Several looks per day: mark the matching planned look worn, otherwise log a new worn look for that day.
+  const k = lookKey(ids);
+  const plan = s.plan.some((p) => p.date === date && lookKey(p.ids) === k)
+    ? s.plan.map((p) => (p.date === date && lookKey(p.ids) === k ? { ...p, worn: true } : p))
+    : [...s.plan, { id: uid(), date, ids, title: 'پوشیده شد', worn: true }].sort((a, b) => a.date.localeCompare(b.date));
   const wardrobe = s.wardrobe.map((g) => (ids.includes(g.id) ? { ...g, wearCount: g.wearCount + 1, lastWorn: date } : g));
   return { ...s, plan, wardrobe };
 }
