@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORIES, OCCASIONS, SEASONS, COLORS, clearSamples, colorHex, colorLabel, fa, faDate, initialState, markWorn, migrate,
-  parseRequest, planLook, removeGarment, saveLook, stats, styleRules, today, unplan, unsaveLook, upsertGarment,
+  parseRequest, planLook, removeGarment, saveLook, stats, styleRules, today, uid, unplan, unsaveLook, upsertGarment,
   type Category, type Garment, type Look, type Occasion, type Season, type State, type StyleResult,
 } from '@poosha/core';
 import { clientFor, useAccount, type SyncStatus } from './api';
 import { Icon, Pic, Sheet, resize } from './kit';
 import { AddSheet, Closet, ItemPage, ReceiptSheet, Review } from './closet';
 import { parseProductPage } from '@poosha/core/product';
+import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
 import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
 import type { User } from '@poosha/api-client';
 
@@ -150,60 +151,69 @@ function Editor({ g, close, save, api, vision }: { g: Partial<Garment>; close: (
   );
 }
 
-// ---------- Stylist ----------
+// ---------- Stylist (chat with history) ----------
 const PROMPTS = ['برای جلسه کاری فردا، بدون جین', 'یک استایل راحت برای کافه با دوستان', 'برای مهمانی شب', 'برای سفر سه‌روزه'];
+const FOLLOWS = ['یکی دیگر', 'کفش را عوض کن', 'بدون جین', 'از اول'];
 function Stylist({ s, up, byId, api, ai, locks, setLocks }: { s: State; up: Up; byId: ById; api: string; ai: { text: boolean; model?: string }; locks: string[]; setLocks: React.Dispatch<React.SetStateAction<string[]>> }) {
   const [text, setText] = useState('');
-  const [occ, setOcc] = useState<Occasion>('daily');
-  const [ex, setEx] = useState<string[]>([]);
-  const [res, setRes] = useState<StyleResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pick, setPick] = useState<'lock' | 'ex' | null>(null);
-  const run = async (t = text) => {
-    const req = parseRequest(t, s.wardrobe, { occasion: occ, locked: locks, excluded: ex });
-    if (t.trim()) setOcc(req.occasion);
-    setEx(req.excluded);
-    setBusy(true);
-    const ctx = { taste: s.profile.taste };
-    try { setRes(api ? await clientFor(api).ai.style(s.wardrobe, req, 3, ctx) : styleRules(s.wardrobe, req, 3, undefined, ctx)); }
-    finally { setBusy(false); }
+  const chat = s.chat ?? [];
+  const lastStylist = [...chat].reverse().find((t) => t.role === 'stylist');
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat.length]);
+  const send = async (t = text) => {
+    if (!t.trim() || busy) return;
+    const prevReq = lastStylist?.req;
+    const f = followUp(t, prevReq, lastStylist?.result?.ok ? lastStylist.result.looks : [], s.wardrobe);
+    if (locks.length) { f.req.locked = [...new Set([...f.req.locked, ...locks])]; f.req.excluded = f.req.excluded.filter((x) => !locks.includes(x)); setLocks([]); }
+    const user: ChatTurn = { id: uid(), role: 'user', text: t.trim(), at: Date.now() };
+    up((x) => ({ ...x, chat: keepChat([...(x.chat ?? []), user]) }));
+    setText(''); setBusy(true);
+    const taste = { items: {}, pairs: {}, ...s.profile.taste, hidden: [...(s.profile.taste?.hidden ?? []), ...f.seen] };
+    const req = { ...f.req, note: historyNote([...chat, user]) };
+    try {
+      const res = api ? await clientFor(api).ai.style(s.wardrobe, req, 3, { taste }) : styleRules(s.wardrobe, req, 3, undefined, { taste });
+      const reply: ChatTurn = { id: uid(), role: 'stylist', text: replyFor(f, res, byId, OCCASIONS[f.req.occasion].label), at: Date.now(), req: f.req, result: res };
+      up((x) => ({ ...x, chat: keepChat([...(x.chat ?? []), reply]) }));
+    } finally { setBusy(false); }
   };
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const cur = lastStylist?.req;
+  const drop = (kind: 'locked' | 'excluded', id: string) => cur && up((x) => {
+    const c = [...(x.chat ?? [])]; const i = c.map((t) => t.role).lastIndexOf('stylist');
+    c[i] = { ...c[i], req: { ...c[i].req!, [kind]: c[i].req![kind].filter((y) => y !== id) } };
+    return { ...x, chat: c };
+  });
   return (
     <>
-      <h1>استایلیست</h1>
+      <div className="row" style={{ alignItems: 'baseline' }}><h1 className="grow">استایلیست</h1>
+        {chat.length > 0 && <button className="ulink small" onClick={() => up((x) => ({ ...x, chat: [] }), 'گفتگو پاک شد')}>گفتگوی تازه</button>}</div>
       <p className="muted" style={{ marginTop: 0 }}>
-        {ai.text ? `هوش مصنوعی رایگان (${ai.model}) فقط از لباس‌های کمد خودت پیشنهاد می‌دهد.` : 'حالت قواعد محلی — بدون هوش مصنوعی و بدون اینترنت. برای هوش مصنوعی، سرور پوشا را در نمایه وصل کن.'}
+        {ai.text ? `هوش مصنوعی رایگان (${ai.model}) فقط از لباس‌های کمد خودت پیشنهاد می‌دهد.` : 'حالت قواعد محلی — بدون هوش مصنوعی و بدون اینترنت.'} هر پیام، پیشنهاد قبلی را دقیق‌تر می‌کند.
       </p>
-      <form className="ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="امروز کجا می‌روی؟" />
-        <button className="btn" disabled={busy} aria-label="بفرست">{busy ? <span className="spinner" /> : <Icon n="send" s={18} />}</button>
-      </form>
-      <div className="chips" style={{ marginTop: 8 }}>{PROMPTS.map((p) => <button key={p} className="chip" onClick={() => { setText(p); run(p); }}>{p}</button>)}</div>
-      <div className="chips">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => <button key={o} className={'chip' + (o === occ ? ' on' : '')} onClick={() => setOcc(o)}>{OCCASIONS[o].emoji} {OCCASIONS[o].label}</button>)}</div>
-      <div className="chips">
-        <button className="chip" onClick={() => setPick(pick === 'lock' ? null : 'lock')}>🔒 قفل لباس</button>
-        <button className="chip" onClick={() => setPick(pick === 'ex' ? null : 'ex')}>🚫 حذف لباس</button>
-        {locks.map((id) => <button key={id} className="chip lock" onClick={() => setLocks(locks.filter((x) => x !== id))}>🔒 {byId(id)?.name} ×</button>)}
-        {ex.map((id) => <button key={id} className="chip ex" onClick={() => setEx(ex.filter((x) => x !== id))}>{byId(id)?.name}</button>)}
+      {!chat.length && <div className="chips wrap" style={{ marginTop: 8 }}>{PROMPTS.map((p) => <button key={p} className="chip" onClick={() => send(p)}>{p}</button>)}</div>}
+      <div className="chat">
+        {chat.map((t) => t.role === 'user' ? <div key={t.id} className="bubble me">{t.text}</div> : (
+          <div key={t.id} className="bubble them">
+            <p>{t.text}</p>
+            {t.result?.ok && t.result.looks.map((l) => <LookCard key={l.id} look={l} byId={byId} actions={<>
+              <button className="btn" onClick={() => up((x) => saveLook(x, l), 'ذخیره شد')}>ذخیره</button>
+              <button className="btn ghost" onClick={() => up((x) => planLook(x, today(), l.ids, l.title), 'برای امروز برنامه‌ریزی شد')}>برای امروز</button>
+              <button className="btn line" onClick={() => up((x) => markWorn(x, l.ids), 'ثبت شد')}>پوشیدم</button>
+            </>} />)}
+            {t.result?.ok && <small className="muted">{t.result.source === 'ai' ? 'هوش مصنوعی · شناسه‌ها بررسی شد' : 'قواعد محلی'}</small>}
+          </div>))}
+        {busy && <div className="bubble them"><span className="spinner dark" /></div>}
+        <div ref={end} />
       </div>
-      {pick && <div className="card" style={{ marginBottom: 10 }}>
-        <p className="muted" style={{ marginTop: 0 }}>{pick === 'lock' ? 'کدام لباس‌ها حتماً باشند؟' : 'کدام لباس‌ها نباشند؟'}</p>
-        <div className="grid">{s.wardrobe.map((g) => { const on = (pick === 'lock' ? locks : ex).includes(g.id); return (
-          <button key={g.id} className="tile" style={{ outline: on ? '2px solid var(--accent)' : 'none' }} onClick={() => pick === 'lock' ? (setLocks((l) => toggle(l, g.id)), setEx((e) => e.filter((x) => x !== g.id))) : (setEx((e) => toggle(e, g.id)), setLocks((l) => l.filter((x) => x !== g.id)))}>
-            <Pic g={g} /><div className="cap">{g.name}</div></button>); })}</div>
-        <button className="btn full" style={{ marginTop: 10 }} onClick={() => { setPick(null); run(); }}>پیشنهاد بده</button>
-      </div>}
-      {!pick && !res && <button className="btn full" onClick={() => run()}>✨ پیشنهاد بده</button>}
-      {res && !res.ok && <div className="notice">{res.reason} <br />می‌توانی لباس اضافه کنی یا یکی از حذف‌ها را برداری.</div>}
-      {res?.ok && <>
-        <h2>{fa(res.looks.length)} پیشنهاد <small>{res.source === 'ai' ? 'هوش مصنوعی · شناسه‌ها بررسی شد' : 'قواعد محلی'}</small></h2>
-        {res.looks.map((l) => <LookCard key={l.id} look={l} byId={byId} actions={<>
-          <button className="btn" onClick={() => up((x) => saveLook(x, l), 'ذخیره شد')}>ذخیره</button>
-          <button className="btn ghost" onClick={() => up((x) => planLook(x, today(), l.ids, l.title), 'برای امروز برنامه‌ریزی شد')}>برای امروز</button>
-          <button className="btn line" onClick={() => up((x) => markWorn(x, l.ids), 'ثبت شد')}>پوشیدم</button>
-        </>} />)}
-      </>}
+      {(cur?.locked.length || cur?.excluded.length || locks.length) ? <div className="chips wrap">
+        {[...new Set([...(cur?.locked ?? []), ...locks])].map((id) => <button key={id} className="chip lock" onClick={() => locks.includes(id) ? setLocks(locks.filter((x) => x !== id)) : drop('locked', id)}>🔒 {byId(id)?.name} ×</button>)}
+        {(cur?.excluded ?? []).map((id) => <button key={id} className="chip ex" onClick={() => drop('excluded', id)}>🚫 {byId(id)?.name} ×</button>)}
+      </div> : null}
+      {chat.length > 0 && <div className="chips">{FOLLOWS.map((p) => <button key={p} className="chip" onClick={() => send(p)}>{p}</button>)}</div>}
+      <form className="ask sticky" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={chat.length ? 'مثلاً: همین کت را نگه دار، کفش را عوض کن' : 'امروز کجا می‌روی؟'} />
+        <button className="btn" disabled={busy || !text.trim()} aria-label="بفرست">{busy ? <span className="spinner" /> : <Icon n="send" s={18} />}</button>
+      </form>
     </>
   );
 }

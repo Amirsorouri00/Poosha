@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** M3 in progress: weather and like/dislike on Today are done; next are the chat stylist with history and the real-model check.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** M3 in progress: weather, like/dislike and the chat stylist are done; next is the check through a real Qwen model.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,27 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M3 Chat stylist with history, 2026-12-13**
+
+- The stylist on web and mobile is now a chat. Each message refines the previous request instead of starting over (`@poosha/core/chat`):
+  - the occasion carries over until a new one is named;
+  - «بدون …» adds exclusions, and «با / همین / نگه دار …» locks pieces; a bare category word such as «کفش» means that piece of the last look;
+  - «کفش را عوض کن» drops that piece of the last look, and «یکی دیگر» skips the looks already shown;
+  - «از اول» starts over.
+- The current locks and exclusions show as removable chips above the input, next to quick follow-ups. The reply line says what was kept, dropped and changed, and whether it came from the AI or the local rules.
+- The last four user messages go to the server model as its note; returned IDs are still validated. The history (last 60 turns) stays on the device and does not sync. «گفتگوی تازه» clears it.
+- Added a shared `send` icon, flipped for right-to-left.
+
+Checks run:
+
+- `npm test`: 23 pass. A new conversation test covers work → «بدون جین» → «با کت سرمه‌ای» → «کفش را عوض کن» → «یکی دیگر» → «از اول، برای مهمانی». It checks that locks, exclusions and the occasion carry over, that the swapped shoes are gone, that there are no repeats, and that the reset clears everything.
+- Web at 375 px with sample data: the same five messages gave replies that tracked the locks and exclusions, with matching chips. The 10 bubbles survived a reload. The test chat was cleared afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- The phone chat on a device (keyboard and scrolling), and the chat through a real model.
 
 **M3 Today: weather and like/dislike learning, 2026-12-13**
 

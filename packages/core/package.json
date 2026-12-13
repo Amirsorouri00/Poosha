@@ -12,6 +12,7 @@
     "./scan": "./src/scan.ts",
     "./receipt": "./src/receipt.ts",
     "./prettify": "./src/prettify.ts",
-    "./weather": "./src/weather.ts"
+    "./weather": "./src/weather.ts",
+    "./chat": "./src/chat.ts"
   }
 }

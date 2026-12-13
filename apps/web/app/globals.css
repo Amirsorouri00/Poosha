@@ -252,3 +252,10 @@ h2.sec { font-size: 17px; margin: 24px 0 10px; }
 .wx .wxt { font-size: 26px; font-weight: 600; line-height: 1; }
 .wx.ask { align-items: center; }
 .pill.small { padding: 7px 14px; font-size: 13px; min-height: 0; }
+.chat { display: grid; gap: 10px; margin: 12px 0; }
+.bubble { max-width: 92%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.6; }
+.bubble p { margin: 0 0 6px; }
+.bubble.me { justify-self: start; background: var(--ink, #111); color: #fff; border-end-start-radius: 6px; }
+.bubble.them { justify-self: end; width: 100%; max-width: 100%; background: var(--card, #fff); border: 1px solid var(--line, #e7e5e0); border-end-end-radius: 6px; }
+.ask.sticky { position: sticky; bottom: 92px; z-index: 5; }
+.ask .btn svg { transform: scaleX(-1); }

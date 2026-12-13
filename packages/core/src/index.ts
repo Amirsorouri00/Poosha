@@ -49,6 +49,8 @@ export interface State {
   saved: Look[];
   plan: PlanEntry[];
   profile: Profile;
+  /** Stylist chat on this device (not synced), last 60 turns. */
+  chat?: import('./chat.ts').ChatTurn[];
 }
 
 export interface StyleRequest {
