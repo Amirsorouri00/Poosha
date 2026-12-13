@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). M4 in progress: the calendar and trips are done; next are collections.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). Next: M5.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,26 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M4 Collections, 2026-12-13**
+
+- `@poosha/core/collection`: named, ordered groups of saved looks and closet pieces with an optional note.
+  - Each entry is added once. The first entry is the cover until one is chosen, and moving up or down reorders without drag.
+  - Deleted looks or pieces are skipped rather than shown broken, and the cover falls back to the first remaining entry.
+  - `piecesIn` counts unique pieces. `shareText` makes a plain-text summary, so no photos leave the device.
+- Web and mobile Lookbook have «استایل‌ها | مجموعه‌ها | سفرها». Collections show a cover grid, quick names (کپسول کاری, کمد زمستانی…), and «افزودن به مجموعه» on each saved look.
+  - The collection page has add look, add piece, rename with a note, share (Web Share or clipboard on web, the system share sheet on phone), cover, ↑/↓ and remove.
+- Collections stay on the device and do not sync yet.
+
+Checks run:
+
+- `npm test`: 33 pass. A new collection test covers add-once, cover, reorder, unique pieces, share text, a deleted piece skipped with the cover falling back, and removal.
+- Web at 375 px with sample data: a saved look was added to a new collection, then 2 pieces were added, one was made the cover and it was moved up. The card showed the count, and the state matched. The ↑/↓ arrows first appeared reversed in right-to-left layout and were fixed. The test data was restored afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- Collections on the phone on a device, the share sheet on a device, and syncing collections.
 
 **M4 Trips: several cities, an outfit per event, packing list, 2026-12-13**
 

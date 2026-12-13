@@ -53,6 +53,8 @@ export interface State {
   chat?: import('./chat.ts').ChatTurn[];
   /** Trips on this device (not synced). */
   trips?: import('./trip.ts').Trip[];
+  /** Collections on this device (not synced). */
+  collections?: import('./collection.ts').Collection[];
 }
 
 export interface StyleRequest {

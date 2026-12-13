@@ -15,6 +15,7 @@
     "./weather": "./src/weather.ts",
     "./chat": "./src/chat.ts",
     "./calendar": "./src/calendar.ts",
-    "./trip": "./src/trip.ts"
+    "./trip": "./src/trip.ts",
+    "./collection": "./src/collection.ts"
   }
 }

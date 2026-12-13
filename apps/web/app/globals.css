@@ -286,3 +286,8 @@ h2.sec { font-size: 17px; margin: 24px 0 10px; }
 .packrow:last-child { border-bottom: 0; }
 .packrow .dthumb { width: 40px; height: 40px; }
 .warn.small { color: var(--warn, #a0521d); font-size: 12.5px; margin: 0; }
+.colgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.colcard { display: grid; gap: 4px; text-align: start; background: var(--card, #fff); border-radius: 16px; padding: 8px; font: inherit; color: inherit; }
+.colcard b { font-size: 14px; }
+.colempty { height: 120px; display: grid; place-items: center; background: var(--soft); border-radius: 12px; color: var(--muted); }
+.colrow { display: grid; gap: 8px; margin-top: 10px; }
