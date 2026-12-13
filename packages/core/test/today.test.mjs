@@ -37,3 +37,12 @@ test('Open-Meteo parsing and city-only URL', () => {
   assert.deepEqual(x, { tempC: 12, feelsC: 9, hiC: 14, loC: 5, rain: true, label: 'بارانی' });
   assert.equal(parseWeather({ error: true }), null);
 });
+
+test('trip forecast: window clipped to 16 days, daily parsing', async () => {
+  const { forecastUrl, parseForecast } = await import('../src/weather.ts');
+  const now = new Date('2027-01-01T10:00:00Z');
+  assert.match(forecastUrl('شیراز', '2027-01-10', '2027-01-30', now), /start_date=2027-01-10&end_date=2027-01-16/);
+  assert.equal(forecastUrl('شیراز', '2027-02-10', '2027-02-12', now), null);
+  const f = parseForecast({ daily: { time: ['2027-01-10'], weather_code: [3], temperature_2m_max: [10.4], temperature_2m_min: [1.2], apparent_temperature_max: [8], apparent_temperature_min: [-2], precipitation_probability_max: [10] } });
+  assert.deepEqual(f['2027-01-10'], { tempC: 6, feelsC: 3, hiC: 10, loC: 1, rain: false, label: 'ابری' });
+});

@@ -275,3 +275,14 @@ h2.sec { font-size: 17px; margin: 24px 0 10px; }
 .statrow { display: flex; gap: 10px; overflow-x: auto; padding: 8px 0 12px; }
 .stat { width: 78px; flex: none; display: grid; gap: 3px; font-size: 12px; text-align: center; }
 .stat .pic { height: 78px; border-radius: 10px; }
+.tripcard { display: grid; gap: 3px; width: 100%; text-align: start; margin-top: 8px; font: inherit; color: inherit; }
+.stoprow { display: grid; grid-template-columns: 1.1fr 1fr 1fr auto; gap: 6px; align-items: end; margin: 8px 0; }
+.stoprow label { display: grid; gap: 2px; }
+.stoprow small { font-size: 11px; color: var(--muted); }
+.stoprow .input { padding: 8px; font-size: 13px; min-width: 0; }
+.tripday { margin-top: 16px; display: grid; gap: 8px; }
+.tripev { display: grid; gap: 8px; }
+.packrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line, #eee); }
+.packrow:last-child { border-bottom: 0; }
+.packrow .dthumb { width: 40px; height: 40px; }
+.warn.small { color: var(--warn, #a0521d); font-size: 12.5px; margin: 0; }

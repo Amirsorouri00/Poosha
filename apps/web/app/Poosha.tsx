@@ -12,6 +12,7 @@ import { parseProductPage } from '@poosha/core/product';
 import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
 import { MONTHS, WEEKDAYS, addToDay, entriesOn, monthGrid, monthStats, shiftMonth, toJalali } from '@poosha/core/calendar';
 import { Discover, Dock, FlatLay, Header, Today, type Tab } from './today';
+import { Trips } from './trips';
 import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
@@ -222,15 +223,19 @@ function Stylist({ s, up, byId, api, ai, locks, setLocks }: { s: State; up: Up; 
 // ---------- Looks ----------
 function Looks({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab) => void }) {
   const [date, setDate] = useState(today());
+  const [view, setView] = useState<'looks' | 'trips'>('looks');
   return (
     <>
       <h1>لوک‌بوک</h1>
-      <p className="muted" style={{ marginTop: 0 }}>{fa(s.saved.length)} استایل ذخیره‌شده</p>
+      <div className="seg" role="tablist">{([['looks', 'استایل‌ها'], ['trips', 'سفرها']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
+      {view === 'trips' ? <Trips s={s} up={up} byId={byId} /> : <>
+      <p className="muted" style={{ marginTop: 8 }}>{fa(s.saved.length)} استایل ذخیره‌شده</p>
       {s.saved.length ? s.saved.map((l) => <LookCard key={l.id} look={l} byId={byId} compact actions={<>
         <input type="date" className="input" dir="ltr" style={{ width: 150, padding: 8 }} value={date} onChange={(e) => setDate(e.target.value)} />
         <button className="btn ghost" onClick={() => up((x) => planLook(x, date, l.ids, l.title), 'به تقویم اضافه شد')}>برنامه</button>
         <button className="btn danger" onClick={() => up((x) => unsaveLook(x, l.id))}>حذف</button>
       </>} />) : <div className="empty"><p>هنوز استایلی ذخیره نکرده‌ای.</p><button className="btn" onClick={() => go('stylist')}>بپرس از استایلیست</button></div>}
+      </>}
     </>
   );
 }

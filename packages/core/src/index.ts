@@ -51,6 +51,8 @@ export interface State {
   profile: Profile;
   /** Stylist chat on this device (not synced), last 60 turns. */
   chat?: import('./chat.ts').ChatTurn[];
+  /** Trips on this device (not synced). */
+  trips?: import('./trip.ts').Trip[];
 }
 
 export interface StyleRequest {

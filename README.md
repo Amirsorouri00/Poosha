@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). M4 in progress: the calendar is done; next are collections and trips.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). M4 in progress: the calendar and trips are done; next are collections.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,30 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M4 Trips: several cities, an outfit per event, packing list, 2026-12-13**
+
+- `@poosha/core/trip`:
+  - A trip is a list of cities with dates. Days get a default event: «سفر» on the first day, the last day and city changes, «روزمره» otherwise. The user can change an event's occasion or add more events to a day.
+  - `planTrip` picks an outfit per event from the user's own closet with the rules stylist. It uses that day's forecast when known, and favours pieces already packed so the suitcase stays small. It never repeats the previous event's outfit, and uses each exact outfit at most twice when others exist.
+  - Honest no-match per event when the closet cannot dress it. `swapEvent` changes one event and keeps the rest. `packingList` lists unique pieces with how many events use each. Dates are validated (overlaps, more than 31 days).
+- Weather: the forecast is optional per trip, with a consent line that only city names go to Open-Meteo. It covers up to 16 days ahead, clipped to the trip; later days show «بدون پیش‌بینی» and use the calendar season.
+- Web: Lookbook has «استایل‌ها | سفرها». The trip builder takes city, from and to per stop, plus more cities. The trip page shows each day's weather and the events, with swap, occasion chips, extra events, a packing checklist and «افزودن به تقویم».
+- Mobile: the same, with a builder that uses a start day and nights per city (no date picker needed in Expo Go), and screens `/trip-new` and `/trip`.
+- Trips stay on the device and do not sync yet.
+
+Checks run:
+
+- `npm test`: 32 pass, including 4 trip tests and 1 forecast test.
+  - Tehran 2 days then Shiraz 3 days, plus a dinner party: every event dressed from owned IDs, a layer on the cold Tehran day, fewer pieces than slots, and a swap that changes only its event.
+  - Without shoes, all 5 events get the honest «کفش» no-match. Overlapping dates are refused. The 5-day trip gives 5 distinct outfits from 9 of 16 pieces.
+  - The forecast window is clipped to 16 days, and daily parsing works.
+- Web at 375 px with sample data and the live forecast (Tehran −3 to 7°, Shiraz −3 to 12°): 5 days dressed, 5 distinct outfits and 10 pieces to pack. Swap changed one day only, and an added party got its own look. The test data was restored afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- The phone trip screens on a device, trips longer than the forecast window live, and syncing trips.
 
 **M4 Calendar: Persian month, several looks a day, monthly stats, 2026-12-13**
 
