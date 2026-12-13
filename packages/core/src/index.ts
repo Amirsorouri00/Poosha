@@ -336,20 +336,25 @@ function explain(items: Garment[], occ: Occasion, w?: WeatherNow): string {
 }
 
 // ---------- LLM contract (shared by on-device and server models) ----------
+const CAT_EN: Record<Category, string> = { top: 'top', bottom: 'bottom', dress: 'dress', layer: 'layer (jacket/coat, NOT a top)', shoes: 'shoes', bag: 'bag', accessory: 'accessory' };
 export function buildPrompt(wardrobe: Garment[], req: StyleRequest, count = 3): { system: string; user: string } {
+  const byId = new Map(wardrobe.map((g) => [g.id, g]));
   const closet = wardrobe
     .filter((g) => !req.excluded.includes(g.id))
-    .map((g) => `${g.id} | ${CATEGORIES[g.category]} | ${g.name} | ${colorLabel(g.color)} | ${g.occasions.map((o) => OCCASIONS[o].label).join('،')}`)
+    .map((g) => `${g.id} | ${CAT_EN[g.category]} | ${g.name} | ${colorLabel(g.color)} | ${g.occasions.map((o) => OCCASIONS[o].label).join('،')}`)
     .join('\n');
+  const locked = req.locked.map((id) => byId.get(id)).filter((g): g is Garment => !!g);
   return {
     system:
       'You are Poosha, a warm, expert Persian personal stylist. Build outfits ONLY from the garment IDs listed. ' +
-      'Each outfit needs a top+bottom (or a dress) and shoes; layer, bag, accessory optional. Never invent IDs. ' +
+      'Every outfit MUST have: one "top" AND one "bottom" (or one "dress"), plus one "shoes". ' +
+      'A "layer" (jacket, coat, blazer) is worn OVER a top and never replaces it. Bag and accessory are optional. ' +
+      'Use at most one item per category. Never invent IDs. ' +
       'Respond with JSON only: {"looks":[{"ids":["..."],"title":"Persian title","reason":"one short Persian sentence"}]}',
     user:
       `مناسبت: ${OCCASIONS[req.occasion].label}\n` +
       (req.note ? `درخواست کاربر: ${req.note}\n` : '') +
-      (req.locked.length ? `حتماً شامل این شناسه‌ها باشد: ${req.locked.join(', ')}\n` : '') +
+      (locked.length ? `EVERY look must include ALL of these IDs: ${locked.map((g) => `${g.id} (${g.name}, ${g.category})`).join(', ')}\n` : '') +
       `تعداد استایل: ${count}\nکمد (شناسه | دسته | نام | رنگ | مناسبت‌ها):\n${closet}`,
   };
 }
@@ -363,16 +368,25 @@ export function parseModelLooks(text: string, wardrobe: Garment[], req: StyleReq
   const out: Look[] = [];
   for (const l of data.looks ?? []) {
     if (!Array.isArray(l.ids)) continue;
-    const ids = [...new Set(l.ids.filter((x): x is string => typeof x === 'string'))];
+    let ids = [...new Set(l.ids.filter((x): x is string => typeof x === 'string'))];
     if (!ids.length || ids.some((id) => !byId.has(id) || req.excluded.includes(id))) continue;
+    // Locked pieces the user asked for are put back if the model dropped them, replacing a piece of the same category.
+    let repaired = false;
+    for (const lid of req.locked) {
+      const g = byId.get(lid);
+      if (!g || ids.includes(lid)) continue;
+      ids = [...ids.filter((id) => byId.get(id)!.category !== g.category), lid];
+      repaired = true;
+    }
     if (!req.locked.every((id) => ids.includes(id))) continue;
     const cats = ids.map((id) => byId.get(id)!.category);
     const complete = cats.includes('shoes') && (cats.includes('dress') || (cats.includes('top') && cats.includes('bottom')));
     if (!complete || out.some((o) => sameIds(o.ids, ids))) continue;
     out.push({
       id: uid(), ids, occasion: req.occasion, source: 'ai', createdAt: today(),
-      title: typeof l.title === 'string' && l.title.trim() ? l.title.trim().slice(0, 40) : titleFor(req.occasion),
-      reason: typeof l.reason === 'string' ? l.reason.trim().slice(0, 160) : undefined,
+      // A repaired look gets Poosha's own title and reason, so the text never names a piece that is no longer in it.
+      title: !repaired && typeof l.title === 'string' && l.title.trim() ? l.title.trim().slice(0, 40) : titleFor(req.occasion),
+      reason: repaired ? explain(ids.map((id) => byId.get(id)!), req.occasion) : typeof l.reason === 'string' ? l.reason.trim().slice(0, 160) : undefined,
     });
   }
   return out;

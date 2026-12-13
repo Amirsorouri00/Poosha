@@ -11,6 +11,6 @@ MEDIA_DIR = env("MEDIA_DIR", "media")
 CORS = [o for o in env("CORS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8081").split(",") if o]
 GOOGLE_CLIENT_IDS = [x for x in env("GOOGLE_CLIENT_IDS").split(",") if x]
 LLM_URL = env("LLM_URL", "http://127.0.0.1:11434/v1").rstrip("/")
-LLM_MODEL = env("LLM_MODEL", "qwen2.5:3b")
+LLM_MODEL = env("LLM_MODEL", "qwen2.5:7b")
 VISION_MODEL = env("VISION_MODEL", "qwen2.5vl:3b")
 LLM_KEY = env("LLM_KEY")

@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** M3 in progress: weather, like/dislike and the chat stylist are done; next is the check through a real Qwen model.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). Next: M4.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,22 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M3 Real-model check: Qwen 2.5 7B on this Mac, 2026-12-13**
+
+- Ollama 0.40.22 (MIT, Homebrew) runs `qwen2.5:7b` locally. It was started for this session with `ollama serve`, not as a login service. The API's default text model is now `qwen2.5:7b` (`POOSHA_LLM_MODEL` overrides it).
+- Reproducible check: `node scripts/model-check.mjs qwen2.5:7b 5`. It runs the Persian work outfit (navy jacket and black shoes locked, jeans excluded) through the real model with the apps' own prompt and validator, and then checks the honest no-match.
+- First run with the old prompt: 0 of 15 looks were valid. Qwen used the jacket as the top, and kept the locked pieces only in its first look. The validator rejected all of them, and no IDs were invented.
+- Fixes:
+  - The prompt now names categories in English, says a layer never replaces a top, allows one item per category, and repeats «EVERY look must include ALL of these IDs».
+  - If the model drops a locked piece, the validator puts it back in place of the same category. That look then gets Poosha's own title and reason, so the text never names a piece that is no longer in it. Looks with unknown IDs, excluded pieces or no top are still dropped.
+- After the fixes: 5 of 5 runs gave valid looks (13 of 15 looks valid in the first run after the fix), with 0 invented IDs; median time about 10.5 s, about 22 s in a later run while the Mac was busy. The jacket, shoes and no-jeans rule held in every accepted look. A closet with no shoes gets the honest no-match from the rules, and the model is not called.
+- Through the API (`POST /ai/style`, sign-in overridden in TestClient): 200 in about 15 s from `qwen2.5:7b`.
+- `npm test`: 25 pass, including 2 new tests (a locked piece is put back; a repaired look's text never names the replaced piece).
+
+Not run:
+
+- The web or phone stylist signed in against the live API with the model, the vision model (`qwen2.5vl`, not downloaded), and other phones or slower machines. The timings are this Mac's only. This is real local CPU/GPU inference, not browser inference and not a hosted provider.
 
 **M3 Chat stylist with history, 2026-12-13**
 
