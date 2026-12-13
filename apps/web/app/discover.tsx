@@ -8,6 +8,8 @@ import type { Engine } from '@poosha/api-client';
 import { clientFor } from './api';
 import { Icon, Pic, canvasOf, load, resize } from './kit';
 import { FlatLay } from './today';
+import { Wishlist } from './wishlist';
+import { addWish } from '@poosha/core/wish';
 
 type Up = (f: (x: State) => State, msg?: string) => void;
 
@@ -19,6 +21,7 @@ export function Discover({ s, up, byId, api }: { s: State; up: Up; byId: (id: st
   const [engine, setEngine] = useState('device');
   const [consent, setConsent] = useState(false);
   const [err, setErr] = useState('');
+  const [view, setView] = useState<'inspo' | 'wish'>('inspo');
   useEffect(() => { if (api) clientFor(api).ai.engines().then((e) => setEngines(e.read)).catch(() => {}); }, [api]);
   const read = async (src: string) => {
     setBusy(true); setErr('');
@@ -40,6 +43,8 @@ export function Discover({ s, up, byId, api }: { s: State; up: Up; byId: (id: st
   const setP = (i: number, p: Partial<Piece>) => setPieces((x) => x.map((y, j) => (j === i ? { ...y, ...p, confidence: 1 } : y)));
   return (
     <div style={{ marginTop: 10 }}>
+      <div className="seg">{([['inspo', 'الهام'], ['wish', `آرزوها${s.wishlist?.length ? ' · ' + s.wishlist.length.toLocaleString('fa') : ''}`]] as const).map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
+      {view === 'wish' ? <Wishlist s={s} up={up} byId={byId} /> : <>
       <h2 className="sec" style={{ marginTop: 0 }}>از الهام تا کمد</h2>
       <p className="muted small">عکس یک استایل را بده؛ پوشا تکه‌هایش را حدس می‌زند و نزدیک‌ترین لباس‌های خودت را پیدا می‌کند.</p>
       {engines.length > 0 && <div className="chips wrap">
@@ -78,9 +83,11 @@ export function Discover({ s, up, byId, api }: { s: State; up: Up; byId: (id: st
             <b className="small">{CATEGORIES[m.piece.category]} {colorLabel(m.piece.color)}</b>
             {m.best ? <div className="row" style={{ marginTop: 6 }}><div className="dthumb"><Pic g={m.best} /></div><span className="grow">{m.best.name} <small className="muted">· {m.quality === 'same' ? 'همان رنگ' : 'رنگ نزدیک'}</small></span></div>
               : <p className="warn small">{noMatchText(m)}</p>}
-            {(() => { const sh = shopMatches(m.piece); return sh.length ? <p className="muted small" style={{ marginTop: 6 }}>مشابه در <b>فروشگاه نمونه</b> (داده‌ی آزمایشی، بدون قیمت): {sh.map((x) => x.name).join('، ')}</p> : null; })()}
+            {(() => { const sh = shopMatches(m.piece); return sh.length ? <p className="muted small" style={{ marginTop: 6 }}>مشابه در <b>فروشگاه نمونه</b> (داده‌ی آزمایشی، بدون قیمت): {sh.map((x) => x.name).join('، ')}
+              {' '}<button className="ulink small" onClick={() => up((st) => addWish(st, { id: sh[0].id, name: sh[0].name, category: sh[0].category, color: sh[0].color, occasions: ['daily'], merchant: sh[0].merchant, sample: true }), 'به آرزوها اضافه شد (نمونه)')}>+ آرزوها</button></p> : null; })()}
           </div>))}
         <p className="muted small">فروشگاه‌ها فقط با اجازه‌ی خودشان وصل می‌شوند؛ تا آن موقع پیشنهادهای خرید نمونه‌اند.</p>
+      </>}
       </>}
     </div>
   );

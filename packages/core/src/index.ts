@@ -55,6 +55,8 @@ export interface State {
   trips?: import('./trip.ts').Trip[];
   /** Collections on this device (not synced). */
   collections?: import('./collection.ts').Collection[];
+  /** Wishlist on this device (not synced). */
+  wishlist?: import('./wish.ts').Wish[];
 }
 
 export interface StyleRequest {

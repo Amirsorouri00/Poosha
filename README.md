@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover is done; next is the wishlist.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover and the wishlist are done; shopping search and price alerts wait for authorised retailer feeds.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,28 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M5 Wishlist: style a piece with your closet before buying, 2026-12-13**
+
+- `@poosha/core/wish`:
+  - A wish has a name, category, colour, occasions, and optionally a photo, link and price. The price is only what the user types (`parsePrice` accepts Persian or Latin digits). Duplicates by id or link are refused.
+  - `fitWithCloset` styles the wished piece locked with owned pieces only. It spreads up to 3 looks across the chosen occasions, counts how many owned pieces it combines with, and flags owned pieces that are already similar (same category, close colour).
+  - `buyWish` moves it to the closet with the typed price.
+  - Sample-shop wishes stay labelled «نمونه», cannot be "bought", and carry no price.
+- `PRICE_ALERTS.enabled` is false. The app says alerts need an authorised store feed, and none is connected.
+- Web: Discover has «الهام | آرزوها». The wishlist has an add form, a detail sheet with fit text and looks, «خریدم، به کمد ببر» and delete. Sample shop lines in Discover have «+ آرزوها».
+- Mobile: a «آرزوها» button in Discover opens the `/wishlist` screen, which has the same features.
+- The wishlist stays on the device and does not sync yet.
+
+Checks run:
+
+- `npm test`: 36 pass. A red work/party blouse: refused as a duplicate, looks for both occasions made of owned pieces only, a navy wish flags the owned navy piece, buying moves it to the closet with the price, alerts are off.
+- Web at 375 px with sample data: a red blouse at «۱٬۲۰۰٬۰۰۰» toman for everyday and work makes 3 looks with 8 owned pieces. The first version showed only everyday looks, and was fixed to spread them across occasions. «خریدم» added it to the closet (16 → 17 pieces) with the price. The test data was restored afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- The wishlist on a device, intake from the share sheet, price-drop alerts (no authorised feed) and syncing.
 
 **M5 Discover: recreate an inspiration photo from your closet, 2026-12-13**
 

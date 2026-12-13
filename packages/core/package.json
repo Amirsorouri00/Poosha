@@ -17,6 +17,7 @@
     "./calendar": "./src/calendar.ts",
     "./trip": "./src/trip.ts",
     "./collection": "./src/collection.ts",
-    "./inspo": "./src/inspo.ts"
+    "./inspo": "./src/inspo.ts",
+    "./wish": "./src/wish.ts"
   }
 }

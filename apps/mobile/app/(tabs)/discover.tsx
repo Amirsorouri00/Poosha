@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { CATEGORIES, COLORS, colorLabel, saveLook, uid, type Category } from '@poosha/core';
+import { addWish } from '@poosha/core/wish';
+import { router } from 'expo-router';
 import { matchCloset, noMatchText, parsePieces, piecesFromPhoto, recreate, shopMatches, type Piece } from '@poosha/core/inspo';
 import type { Engine } from '@poosha/api-client';
 import { FlatLay, Header } from '../../src/shell';
@@ -39,7 +41,8 @@ export default function Discover() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Header />
       <Screen>
-        <Text style={st.h1}>از الهام تا کمد</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[st.h1, { flex: 1 }]}>از الهام تا کمد</Text>
+          <Pill small kind="outline" title={`آرزوها${s.wishlist?.length ? ' · ' + s.wishlist.length.toLocaleString('fa') : ''}`} onPress={() => router.push('/wishlist')} /></View>
         <Text style={[st.muted, { textAlign: 'left' }]}>عکس یک استایل را بده؛ پوشا تکه‌هایش را حدس می‌زند و نزدیک‌ترین لباس‌های خودت را پیدا می‌کند.</Text>
         {engines.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
           <Chip label="روی گوشی" on={engine === 'device'} onPress={() => setEngine('device')} />
@@ -81,7 +84,7 @@ export default function Discover() {
               <Text style={{ fontWeight: '600', textAlign: 'left' }}>{CATEGORIES[m.piece.category]} {colorLabel(m.piece.color)}</Text>
               {m.best ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Pic g={m.best} w={48} h={48} radius={8} /><Text style={{ flex: 1, textAlign: 'left' }}>{m.best.name} <Text style={{ color: C.muted, fontSize: 12 }}>· {m.quality === 'same' ? 'همان رنگ' : 'رنگ نزدیک'}</Text></Text></View>
                 : <Text style={{ color: C.warn, fontSize: 12.5, textAlign: 'left' }}>{noMatchText(m)}</Text>}
-              {sh.length > 0 && <Text style={{ color: C.muted, fontSize: 12, textAlign: 'left' }}>مشابه در فروشگاه نمونه (داده‌ی آزمایشی، بدون قیمت): {sh.map((x) => x.name).join('، ')}</Text>}
+              {sh.length > 0 && <Text style={{ color: C.muted, fontSize: 12, textAlign: 'left' }}>مشابه در فروشگاه نمونه (داده‌ی آزمایشی، بدون قیمت): {sh.map((x) => x.name).join('، ')}  <Text onPress={() => up((st0) => addWish(st0, { id: sh[0].id, name: sh[0].name, category: sh[0].category, color: sh[0].color, occasions: ['daily'], merchant: sh[0].merchant, sample: true }))} style={{ textDecorationLine: 'underline', color: C.ink }}>+ آرزوها</Text></Text>}
             </View>); })}
           <Text style={[st.muted, { fontSize: 12, marginTop: 8, textAlign: 'left' }]}>فروشگاه‌ها فقط با اجازه‌ی خودشان وصل می‌شوند؛ تا آن موقع پیشنهادهای خرید نمونه‌اند.</Text>
         </>}
