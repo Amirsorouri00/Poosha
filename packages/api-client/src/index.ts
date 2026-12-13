@@ -1,7 +1,7 @@
 // @poosha/api-client — typed client for the Poosha API, shared by web and mobile.
 // Handles session tokens (with refresh), media upload, offline-first sync and the AI stylist.
 import {
-  buildPrompt, parseModelLooks, styleRules,
+  buildPrompt, parseModelLooks, seasonFor, styleRules, type StyleContext,
   type Garment, type Look, type PlanEntry, type Profile, type State, type StyleRequest, type StyleResult,
 } from '@poosha/core';
 
@@ -98,8 +98,8 @@ export function createClient(baseUrl: string, kv: KV) {
     ai: {
       status: () => call<AiStatus>('/ai/status', undefined, {}, false),
       /** AI looks when the server has a model and the user is signed in; otherwise the labeled local rules stylist. */
-      async style(wardrobe: Garment[], req: StyleRequest, count = 3): Promise<StyleResult> {
-        const rules = styleRules(wardrobe, req, count);
+      async style(wardrobe: Garment[], req: StyleRequest, count = 3, ctx: StyleContext = {}): Promise<StyleResult> {
+        const rules = styleRules(wardrobe, req, count, seasonFor(ctx.weather), ctx);
         if (!rules.ok || !session) return rules;
         try {
           const res = await call<{ text: string }>('/ai/style', { prompt: buildPrompt(wardrobe, req, count) });

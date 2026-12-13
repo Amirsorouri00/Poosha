@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** Next: M3.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** M3 in progress: weather and like/dislike on Today are done; next are the chat stylist with history and the real-model check.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,31 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M3 Today: weather and like/dislike learning, 2026-12-13**
+
+- Weather (web and mobile Today):
+  - The first time, Today asks whether to match clothes to the profile city's weather. Nothing is fetched until the user taps «بله», and «خاموش» turns it off.
+  - Uses Open-Meteo (free, no key). Only the city's built-in rounded coordinates are sent; there is no GPS and no geocoding call. 20 Iranian cities are built in (`@poosha/core/weather`); another city shows no card.
+  - Cached for an hour. A failed fetch leaves the calendar season in place.
+  - The rules stylist uses the feels-like temperature: below 14° it prefers a layer, above 26° it avoids layers, and winter and summer pieces are weighted to match. The reason line mentions cold, heat or rain.
+- Like/dislike (web and mobile): 👍 and 👎 on today's look update a taste profile, stored in the profile so it syncs.
+  - Each vote changes the score of each garment in the look by ±0.5, and of each colour pair by ±1, capped at ±6.
+  - 👎 also hides that exact look from now on, on Today and in the stylist.
+  - The taste profile is used by Today and the stylist (rules and the server model's fallback).
+
+Checks run:
+
+- `npm test`: 22 pass, including 3 new tests.
+  - A cold day puts a layer in the top look and a hot day leaves it out.
+  - 👎 hides the exact look, and three 👍 move a liked look to first place.
+  - Open-Meteo parsing works, the URL carries only the city, and an unknown city gives no URL.
+- Web at 375 px with synthetic sample data: after «بله», live Open-Meteo showed Tehran 6°, feels like 2°, partly cloudy. The top work look added a beige trench, and its reason said «با رویه برای هوای سرد». 👍 and 👎 saved the taste profile and hid the disliked look, and the weather card persisted after reload. The test browser's profile was reset afterwards.
+- Mobile type-checks and bundles for iOS.
+
+Not run:
+
+- The phone Today on a device, a hot or rainy day live, and the taste profile syncing between two devices.
 
 **M2 AI engines for photos and reading, 2026-12-12** (the user found the classical Prettify too weak and asked for on-device, paid GPU and GPT/Claude/Qwen options)
 

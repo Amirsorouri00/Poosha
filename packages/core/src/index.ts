@@ -35,7 +35,13 @@ export interface Look {
 
 export interface PlanEntry { id: string; date: string; ids: string[]; title: string; worn: boolean }
 
-export interface Profile { name: string; styles: string[]; city: string; onboarded: boolean }
+/** Learned from 👍/👎 on looks: net votes per garment and per colour pair, plus looks never to show again. Stays on the device and syncs with the profile. */
+export interface Taste { items: Record<string, number>; pairs: Record<string, number>; hidden: string[] }
+export interface Profile { name: string; styles: string[]; city: string; onboarded: boolean; taste?: Taste; weather?: boolean }
+
+/** Today's weather as the stylist needs it (from @poosha/core/weather). */
+export interface WeatherNow { tempC: number; feelsC: number; hiC: number; loC: number; rain: boolean; label: string }
+export interface StyleContext { weather?: WeatherNow; taste?: Taste }
 
 export interface State {
   version: 2;
@@ -216,6 +222,31 @@ export function parseRequest(text: string, wardrobe: Garment[], base: Partial<St
 
 // ---------- rules stylist (always available, no network) ----------
 const CORE: Category[] = ['top', 'bottom', 'shoes'];
+export const pairKey = (a: string, b: string) => [a, b].sort().join('+');
+export const lookKey = (ids: string[]) => [...ids].sort().join('|');
+function tasteColor(items: Garment[], taste?: Taste): number {
+  if (!taste) return 0;
+  let s = 0;
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    if (items[i].color === items[j].color) continue;
+    s += Math.tanh((taste.pairs[pairKey(items[i].color, items[j].color)] ?? 0) / 2);
+  }
+  return 1.5 * s;
+}
+/** Records 👍 (+1) or 👎 (-1) on a look. A 👎 also hides that exact look from now on. */
+export function rateLook(s: State, ids: string[], vote: 1 | -1, wardrobe = s.wardrobe): State {
+  const t: Taste = { items: { ...(s.profile.taste?.items ?? {}) }, pairs: { ...(s.profile.taste?.pairs ?? {}) }, hidden: [...(s.profile.taste?.hidden ?? [])] };
+  const gs = ids.map((id) => wardrobe.find((g) => g.id === id)).filter((g): g is Garment => !!g);
+  for (const g of gs) t.items[g.id] = Math.max(-6, Math.min(6, (t.items[g.id] ?? 0) + vote * 0.5));
+  for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) {
+    if (gs[i].color === gs[j].color) continue;
+    const k = pairKey(gs[i].color, gs[j].color);
+    t.pairs[k] = Math.max(-6, Math.min(6, (t.pairs[k] ?? 0) + vote));
+  }
+  const k = lookKey(ids);
+  t.hidden = vote < 0 ? [...t.hidden.filter((h) => h !== k), k].slice(-200) : t.hidden.filter((h) => h !== k);
+  return { ...s, profile: { ...s.profile, taste: t } };
+}
 function colorScore(items: Garment[]): number {
   const accents = items.map((g) => g.color).filter((c) => COLORS[c] && !COLORS[c].neutral);
   const unique = [...new Set(accents)];
@@ -224,9 +255,17 @@ function colorScore(items: Garment[]): number {
   if (unique.length === 2 && HARMONY[unique[0]]?.includes(unique[1])) return 3;
   return -4 * (unique.length - 1);
 }
-function itemScore(g: Garment, occ: Occasion, season: Season): number {
+function itemScore(g: Garment, occ: Occasion, season: Season, ctx: StyleContext = {}): number {
   let s = g.occasions.includes(occ) ? 6 : g.occasions.includes('daily') && occ !== 'formal' ? 1 : -3;
   if (g.season !== 'all' && g.season !== season) s -= 1.5;
+  const t = ctx.weather?.feelsC;
+  if (t !== undefined) {
+    if (g.category === 'layer') s += t < 14 ? 3 : t > 26 ? -4 : 0;
+    if (g.season === 'winter') s += t < 12 ? 1.5 : t > 22 ? -3 : 0;
+    if (g.season === 'summer') s += t > 24 ? 1.5 : t < 14 ? -3 : 0;
+  }
+  const v = ctx.taste?.items[g.id];
+  if (v) s += 2.5 * Math.tanh(v / 2);
   if (g.favorite) s += 1;
   s -= Math.min(g.wearCount, 10) * 0.15; // rotate the closet
   return s;
@@ -237,11 +276,17 @@ export function currentSeason(d = new Date()): Season {
 }
 export function titleFor(occ: Occasion): string { return OCCASIONS[occ].title; }
 
-export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, season = currentSeason()): StyleResult {
+/** Season from today's temperature when known, otherwise from the calendar. */
+export function seasonFor(w?: WeatherNow, d = new Date()): Season {
+  if (!w) return currentSeason(d);
+  return w.feelsC < 10 ? 'winter' : w.feelsC > 25 ? 'summer' : currentSeason(d) === 'summer' || currentSeason(d) === 'winter' ? (d.getMonth() < 6 ? 'spring' : 'autumn') : currentSeason(d);
+}
+
+export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, season = currentSeason(), ctx: StyleContext = {}): StyleResult {
   const pool = wardrobe.filter((g) => !req.excluded.includes(g.id));
   const locked = req.locked.map((id) => pool.find((g) => g.id === id)).filter((g): g is Garment => !!g);
   const lockedCats = new Set(locked.map((g) => g.category));
-  const byCat = (c: Category) => pool.filter((g) => g.category === c).sort((a, b) => itemScore(b, req.occasion, season) - itemScore(a, req.occasion, season));
+  const byCat = (c: Category) => pool.filter((g) => g.category === c).sort((a, b) => itemScore(b, req.occasion, season, ctx) - itemScore(a, req.occasion, season, ctx));
   const dressMode = lockedCats.has('dress') || (!lockedCats.has('top') && !lockedCats.has('bottom') && byCat('dress').some((d) => d.occasions.includes(req.occasion)) && byCat('top').length === 0);
   const required: Category[] = dressMode ? ['dress', 'shoes'] : CORE;
   const missing = required.filter((c) => !lockedCats.has(c) && byCat(c).length === 0);
@@ -249,14 +294,14 @@ export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, se
     return { ok: false, missing, reason: `برای این درخواست در کمد شما ${missing.map((c) => CATEGORIES[c]).join(' و ')} مناسبی (بدون موارد حذف‌شده) پیدا نشد.` };
   }
   const options = (c: Category) => (lockedCats.has(c) ? locked.filter((g) => g.category === c).slice(0, 1) : byCat(c).slice(0, 4));
-  const optional = (c: Category) => (lockedCats.has(c) ? options(c) : [undefined, ...byCat(c).filter((g) => itemScore(g, req.occasion, season) > 2).slice(0, 2)]);
+  const optional = (c: Category) => (lockedCats.has(c) ? options(c) : [undefined, ...byCat(c).filter((g) => itemScore(g, req.occasion, season, ctx) > 2).slice(0, 2)]);
   const combos: { items: Garment[]; score: number }[] = [];
   const lists = [...required.map(options), ...(['layer', 'bag', 'accessory'] as Category[]).filter((c) => !required.includes(c)).map(optional)];
   const walk = (i: number, acc: Garment[]) => {
     if (combos.length > 4000) return;
     if (i === lists.length) {
       const items = [...acc, ...locked.filter((l) => !acc.includes(l))];
-      combos.push({ items, score: items.reduce((s, g) => s + itemScore(g, req.occasion, season), 0) / items.length + colorScore(items) });
+      combos.push({ items, score: items.reduce((s, g) => s + itemScore(g, req.occasion, season, ctx), 0) / items.length + colorScore(items) + tasteColor(items, ctx.taste) });
       return;
     }
     for (const g of lists[i]) walk(i + 1, g ? [...acc, g] : acc);
@@ -264,7 +309,9 @@ export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, se
   walk(0, []);
   combos.sort((a, b) => b.score - a.score);
   const chosen: Garment[][] = [];
+  const hidden = new Set(ctx.taste?.hidden ?? []);
   for (const c of combos) {
+    if (hidden.has(lookKey(c.items.map((g) => g.id)))) continue;
     // diversity: each new look must differ from previous picks in at least two pieces
     if (chosen.every((prev) => c.items.filter((g) => !prev.includes(g)).length >= 2)) chosen.push(c.items);
     if (chosen.length === count) break;
@@ -274,14 +321,16 @@ export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, se
     source: 'rules',
     looks: chosen.map((items, i) => ({
       id: uid(), ids: items.map((g) => g.id), occasion: req.occasion, title: titleFor(req.occasion) + (i ? ` · ${fa(i + 1)}` : ''),
-      reason: explain(items, req.occasion), source: 'rules', createdAt: today(),
+      reason: explain(items, req.occasion, ctx.weather), source: 'rules', createdAt: today(),
     })),
   };
 }
-function explain(items: Garment[], occ: Occasion): string {
+function explain(items: Garment[], occ: Occasion, w?: WeatherNow): string {
   const accents = items.filter((g) => COLORS[g.color] && !COLORS[g.color].neutral);
   const base = accents.length ? `${colorLabel(accents[0].color)} نقطه‌ی رنگی است و بقیه خنثی‌اند` : 'ترکیب رنگ‌های خنثی و آرام';
-  return `${base}؛ مناسب ${OCCASIONS[occ].label}.`;
+  const layer = items.some((g) => g.category === 'layer');
+  const wx = !w ? '' : w.feelsC < 14 ? (layer ? '؛ با رویه برای هوای سرد' : '؛ هوا سرد است، اگر رویه‌ای داری بردار') : w.feelsC > 26 ? '؛ سبک برای هوای گرم' : '';
+  return `${base}؛ مناسب ${OCCASIONS[occ].label}${wx}${w?.rain ? '؛ امروز احتمال باران هست' : ''}.`;
 }
 
 // ---------- LLM contract (shared by on-device and server models) ----------

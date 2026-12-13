@@ -164,7 +164,8 @@ function Stylist({ s, up, byId, api, ai, locks, setLocks }: { s: State; up: Up; 
     if (t.trim()) setOcc(req.occasion);
     setEx(req.excluded);
     setBusy(true);
-    try { setRes(api ? await clientFor(api).ai.style(s.wardrobe, req, 3) : styleRules(s.wardrobe, req, 3)); }
+    const ctx = { taste: s.profile.taste };
+    try { setRes(api ? await clientFor(api).ai.style(s.wardrobe, req, 3, ctx) : styleRules(s.wardrobe, req, 3, undefined, ctx)); }
     finally { setBusy(false); }
   };
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);

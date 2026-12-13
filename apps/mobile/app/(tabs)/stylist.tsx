@@ -16,7 +16,7 @@ export default function Stylist() {
   useEffect(() => { if (lock) setLocks([lock]); }, [lock]);
   const run = async () => {
     setBusy(true);
-    try { setRes(await client.ai.style(s.wardrobe, parseRequest(text, s.wardrobe, { locked: locks }))); } finally { setBusy(false); }
+    try { setRes(await client.ai.style(s.wardrobe, parseRequest(text, s.wardrobe, { locked: locks }), 3, { taste: s.profile.taste })); } finally { setBusy(false); }
   };
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>

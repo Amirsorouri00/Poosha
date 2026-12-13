@@ -1,10 +1,11 @@
 'use client';
 // v3 shell pieces and the Today tab: date + wordmark + avatar header, today's look as a flat-lay card, floating dock.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  CATEGORIES, OCCASIONS, colorLabel, fa, faDate, markWorn, planLook, saveLook, styleRules, today, unsaveLook,
-  type Garment, type Look, type Occasion, type State,
+  CATEGORIES, OCCASIONS, colorLabel, fa, faDate, markWorn, planLook, rateLook, saveLook, seasonFor, styleRules, today, unsaveLook,
+  type Garment, type Look, type Occasion, type State, type WeatherNow,
 } from '@poosha/core';
+import { cityCoords, fetchWeather } from '@poosha/core/weather';
 import { tabs } from '@poosha/ui';
 import { Icon, Pic, Sheet } from './kit';
 
@@ -52,14 +53,42 @@ export function FlatLay({ ids, byId, compact }: { ids: string[]; byId: ById; com
   );
 }
 
+/** Today's weather for the profile city, cached for an hour. Only runs after the user turned weather on. */
+function useWeather(city: string, on: boolean): WeatherNow | null | 'off' {
+  const [w, setW] = useState<WeatherNow | null | 'off'>(on ? null : 'off');
+  useEffect(() => {
+    if (!on) { setW('off'); return; }
+    const k = 'poosha.weather', now = Date.now();
+    try { const c = JSON.parse(localStorage.getItem(k) || 'null'); if (c && c.city === city && now - c.at < 3_600_000) { setW(c.w); return; } } catch { /* refetch */ }
+    setW(null);
+    fetchWeather(city).then((x) => { setW(x); if (x) localStorage.setItem(k, JSON.stringify({ city, at: now, w: x })); });
+  }, [city, on]);
+  return w;
+}
+
+function WeatherCard({ w, city, on, enable }: { w: WeatherNow | null | 'off'; city: string; on: boolean; enable: (v: boolean) => void }) {
+  if (!cityCoords(city)) return null;
+  if (!on) return (
+    <div className="wx ask"><Icon n="sun" s={22} /><span className="grow">لباس‌ها را با هوای امروز {city} هماهنگ کنم؟ فقط نام شهر به Open-Meteo فرستاده می‌شود.</span>
+      <button className="pill small" onClick={() => enable(true)}>بله</button></div>);
+  if (!w || w === 'off') return <div className="wx muted"><span className="spinner dark" />هوای {city}…</div>;
+  return (
+    <div className="wx"><b className="wxt">{fa(w.tempC)}°</b>
+      <span className="grow">{city} · {w.label}{w.rain ? ' · احتمال باران' : ''}<small className="muted">بیشینه {fa(w.hiC)}° · کمینه {fa(w.loC)}° · حس {fa(w.feelsC)}°</small></span>
+      <button className="ulink small" onClick={() => enable(false)}>خاموش</button></div>);
+}
+
 export function Today({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab) => void }) {
   const [occ, setOcc] = useState<Occasion>(() => (new Date().getDay() === 5 ? 'cafe' : 'work'));
   const [v, setV] = useState(0);
   const [hidden, setHidden] = useState<string[]>([]);
+  const wxOn = !!s.profile.weather;
+  const wx = useWeather(s.profile.city, wxOn);
+  const weather = wx && wx !== 'off' ? wx : undefined;
   const [details, setDetails] = useState(false);
   const [pickOcc, setPickOcc] = useState(false);
   const planned = s.plan.find((p) => p.date === today());
-  const res = useMemo(() => styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 4), [s.wardrobe, occ]);
+  const res = useMemo(() => styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 4, seasonFor(weather), { weather, taste: s.profile.taste }), [s.wardrobe, occ, weather, s.profile.taste]);
   const looks = res.ok ? res.looks.filter((l) => !hidden.includes(key(l.ids))) : [];
   const look: Look | null = planned ? { id: planned.id, ids: planned.ids, title: planned.title, occasion: occ, source: 'manual', createdAt: today() } : looks.length ? looks[v % looks.length] : null;
   const saved = look && s.saved.some((l) => key(l.ids) === key(look.ids));
@@ -67,12 +96,14 @@ export function Today({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (
   return (
     <>
       <div className="strip"><span>استایل‌های امروز</span><span className="muted">از کمد خودت</span></div>
+      <WeatherCard w={wx} city={s.profile.city} on={wxOn} enable={(v) => up((x) => ({ ...x, profile: { ...x.profile, weather: v } }))} />
       {look ? <>
         <div className="looktitle"><h1>{look.title}</h1><span>{planned ? 'برنامه‌ی امروز' : OCCASIONS[occ].label}</span></div>
         <div className="lookcard">
           <FlatLay ids={look.ids} byId={byId} />
           <div className="lookactions">
-            {!planned && <button className="cbtn" aria-label="نپسندیدم" onClick={() => { setHidden((h) => [...h, key(look.ids)]); up((x) => x, 'این ترکیب دیگر پیشنهاد نمی‌شود'); }}><Icon n="down" s={20} /></button>}
+            {!planned && <button className="cbtn" aria-label="نپسندیدم" onClick={() => { setHidden((h) => [...h, key(look.ids)]); up((x) => rateLook(x, look.ids, -1), 'این ترکیب دیگر پیشنهاد نمی‌شود و سلیقه‌ات ثبت شد'); }}><Icon n="down" s={20} /></button>}
+            {!planned && <button className="cbtn" aria-label="پسندیدم" onClick={() => up((x) => rateLook(x, look.ids, 1), 'ثبت شد · ترکیب‌های شبیه این بیشتر می‌آید')}><Icon n="up" s={20} /></button>}
             <span className="grow" />
             <button className="cbtn txt" onClick={() => setDetails(true)}>جزئیات</button>
             <button className={'cbtn' + (isPlanned ? ' on' : '')} aria-label="برای امروز" onClick={() => !isPlanned && up((x) => planLook(x, today(), look.ids, look.title), 'برای امروز برنامه‌ریزی شد')}><Icon n="cal" s={20} /></button>
