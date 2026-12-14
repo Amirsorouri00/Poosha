@@ -29,7 +29,7 @@ export default function Root() {
           <Stack.Screen name="wishlist" />
           <Stack.Screen name="community" />
           <Stack.Screen name="shops" />
-          <Stack.Screen name="select" />
+          <Stack.Screen name="select" options={{ gestureEnabled: false }} />
           <Stack.Screen name="u" />
           <Stack.Screen name="post" />
           <Stack.Screen name="share" />

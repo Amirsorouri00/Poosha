@@ -22,7 +22,15 @@ export default function Select() {
     const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return Alert.alert('دسترسی لازم است', 'از تنظیمات گوشی اجازه بده.');
     const r = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 }) : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-    if (!r.canceled) { const a = r.assets[0]; setPhoto({ uri: a.uri, w: a.width, h: a.height }); setBoxes([]); }
+    if (r.canceled) return;
+    // A fresh, upright JPEG: library assets can be iCloud previews or carry a rotation the crop would not see.
+    setBusy(true);
+    try {
+      const a = r.assets[0], ctx = ImageManipulator.manipulate(a.uri);
+      if (Math.max(a.width, a.height) > 2000) ctx.resize(a.width >= a.height ? { width: 2000 } : { height: 2000 });
+      const img = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
+      setPhoto({ uri: img.uri, w: img.width, h: img.height }); setBoxes([]);
+    } catch (e) { Alert.alert('عکس باز نشد', (e as Error).message); } finally { setBusy(false); }
   };
   // The photo is drawn "contain" inside the frame; touches are converted to photo fractions.
   const fit = photo ? Math.min(view.w / photo.w, view.h / photo.h) : 1;
@@ -31,6 +39,8 @@ export default function Select() {
   const start = useRef({ x: 0, y: 0 });
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (e) => { start.current = frac(e.nativeEvent.locationX, e.nativeEvent.locationY); setDraft({ ...start.current, w: 0, h: 0 }); },
     onPanResponderMove: (e) => { const p = frac(e.nativeEvent.locationX, e.nativeEvent.locationY); const s0 = start.current; setDraft({ x: Math.min(s0.x, p.x), y: Math.min(s0.y, p.y), w: Math.abs(p.x - s0.x), h: Math.abs(p.y - s0.y) }); },
     onPanResponderRelease: () => { setDraft((d) => { if (d && d.w > 0.05 && d.h > 0.05) setBoxes((b) => [...b, d].slice(0, 6)); return null; }); },
@@ -58,12 +68,12 @@ export default function Select() {
       <Bar title="چند لباس در یک عکس" />
       {!photo ? <View style={{ padding: 20, gap: 12 }}>
         <Text style={{ textAlign: 'left', color: C.muted }}>عکسی که چند لباس در آن است انتخاب کن؛ بعد دور هر لباسی که می‌خواهی یک کادر بکش. فقط همان بخش‌ها بررسی می‌شوند.</Text>
-        <Pill title="انتخاب عکس" onPress={() => choose(false)} />
+        <Pill title={busy ? "در حال باز کردن…" : "انتخاب عکس"} disabled={busy} onPress={() => choose(false)} />
         <Pill kind="outline" title="دوربین" onPress={() => choose(true)} />
       </View> : <>
         <Text style={{ textAlign: 'left', color: C.muted, paddingHorizontal: 16, paddingVertical: 6, fontSize: 12.5 }}>دور هر لباس انگشتت را بکش (تا ۶ کادر). برای حذف، روی شماره‌ی پایین بزن.</Text>
         <View style={{ flex: 1, marginHorizontal: 12 }} onLayout={(e: LayoutChangeEvent) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} {...pan.panHandlers}>
-          <Image source={{ uri: photo.uri }} style={{ position: 'absolute', left: ox, top: oy, width: dw, height: dh }} />
+          <Image pointerEvents="none" resizeMode="stretch" source={{ uri: photo.uri }} style={{ position: 'absolute', left: ox, top: oy, width: dw, height: dh }} />
           {boxes.map((b, i) => rect(b, i))}
           {draft && rect(draft, boxes.length, true)}
         </View>
