@@ -73,7 +73,8 @@ export default function Select() {
       </View> : <>
         <Text style={{ textAlign: 'left', color: C.muted, paddingHorizontal: 16, paddingVertical: 6, fontSize: 12.5 }}>دور هر لباس انگشتت را بکش (تا ۶ کادر). برای حذف، روی شماره‌ی پایین بزن.</Text>
         <View style={{ flex: 1, marginHorizontal: 12 }} onLayout={(e: LayoutChangeEvent) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} {...pan.panHandlers}>
-          <Image pointerEvents="none" resizeMode="stretch" source={{ uri: photo.uri }} style={{ position: 'absolute', left: ox, top: oy, width: dw, height: dh }} />
+          {/* Drawn only once the frame is measured: iOS decodes at the first size it is given, and a 1-pixel first frame stays blurry. */}
+          {view.w > 10 && <Image key={`${Math.round(dw)}x${Math.round(dh)}`} pointerEvents="none" resizeMode="stretch" source={{ uri: photo.uri }} style={{ position: 'absolute', left: ox, top: oy, width: dw, height: dh }} />}
           {boxes.map((b, i) => rect(b, i))}
           {draft && rect(draft, boxes.length, true)}
         </View>
