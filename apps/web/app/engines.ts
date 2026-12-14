@@ -82,6 +82,16 @@ export async function cleanOnDevice(photo: string): Promise<Cleaned> {
 }
 
 /** Server engine: GPU cut-outs go through prettify; edit engines return a finished photo, shrunk for storage. */
+/** A filled cut-out from the laptop → the same catalogue tile as any cut-out. */
+export async function cleanFilled(image: string): Promise<string> {
+  const img = await load(image);
+  const [c, x] = canvasOf(img.width, img.height);
+  x.drawImage(img, 0, 0);
+  const cut = cropToAlpha(c);
+  if (!cut) throw new Error('لباسی در عکس پیدا نشد');
+  return (await finish(cut)).pretty;
+}
+
 export async function cleanOnServer(api: string, photo: string, engine: string, consent: boolean): Promise<Cleaned> {
   const r = await clientFor(api).ai.clean(photo, engine, consent);
   const img = await load(r.image);

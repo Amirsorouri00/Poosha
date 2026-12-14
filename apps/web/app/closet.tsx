@@ -8,7 +8,7 @@ import {
 import { draftName } from '@poosha/core/vision';
 import { parseReceipt, type ReceiptItem } from '@poosha/core/receipt';
 import { Icon, Pic, Sheet, processPhoto, resize, scanVideo, type Processed } from './kit';
-import { DEVICE_MODEL, cleanOnDevice, cleanOnServer, deviceModelReady, loadChoice, saveChoice, type Choice, type Cleaned } from './engines';
+import { DEVICE_MODEL, cleanFilled, cleanOnDevice, cleanOnServer, deviceModelReady, loadChoice, saveChoice, type Choice, type Cleaned } from './engines';
 import type { Engine } from '@poosha/api-client';
 import { clientFor } from './api';
 
@@ -83,7 +83,7 @@ export function Closet({ s, open, onAdd, up }: { s: State; open: (g: Garment) =>
 }
 
 /** Dark "Add to closet" sheet: pick several photos or take one; manual entry for items without a photo. */
-export function AddSheet({ close, start, manual, link, receipt }: { close: () => void; start: (files: File[]) => void; manual: () => void; link: ((url: string) => Promise<void>) | null; receipt: () => void }) {
+export function AddSheet({ close, start, manual, link, receipt, multi }: { close: () => void; start: (files: File[]) => void; manual: () => void; link: ((url: string) => Promise<void>) | null; receipt: () => void; multi: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -116,6 +116,7 @@ export function AddSheet({ close, start, manual, link, receipt }: { close: () =>
       <div className="sources">
         <button onClick={() => lib.current?.click()}><Icon n="image" />عکس‌ها</button>
         <button onClick={() => cam.current?.click()}><Icon n="camera" />دوربین</button>
+        <button onClick={multi}><Icon n="select" />چند لباس در یک عکس</button>
         <button onClick={() => vid.current?.click()}><Icon n="video" />ویدیو</button>
         <button onClick={() => setLinkOpen((o) => !o)} aria-expanded={linkOpen}><Icon n="link" />لینک فروشگاه</button>
         <button onClick={receipt}><Icon n="receipt" />رسید خرید</button>
@@ -141,14 +142,14 @@ export function AddSheet({ close, start, manual, link, receipt }: { close: () =>
   );
 }
 
-type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; error?: string; open?: boolean; ai?: Cleaned; aiError?: string; readBy?: string };
-type Look = 'ai' | 'pretty' | 'cut' | 'photo';
-const LOOKS: [Look, string][] = [['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
-const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
-const hasLook = (j: Job, k: Look) => k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
+type Job = { id: string; file: File; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; error?: string; open?: boolean; ai?: Cleaned; aiError?: string; readBy?: string; filled?: string; filling?: boolean; fillNote?: string };
+type Look = 'filled' | 'ai' | 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['filled', 'تکمیل‌شده با هوش مصنوعی'], ['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'filled' && j.filled) || (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+const hasLook = (j: Job, k: Look) => k === 'filled' ? !!j.filled : k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
 
 /** Processing queue + review: every item is checked by the user before it enters the closet. */
-export function Review({ files, seeds, close, up, api, vision }: { files: File[]; seeds?: Partial<Garment>[]; close: () => void; up: Up; api: string; vision: boolean }) {
+export function Review({ files, seeds, close, up, api, vision, multi }: { files: File[]; seeds?: Partial<Garment>[]; close: () => void; up: Up; api: string; vision: boolean; multi?: boolean }) {
   const [jobs, setJobs] = useState<Job[]>(() => files.map((f, i) => ({ id: `${Date.now()}-${i}`, file: f, seed: seeds?.[i], status: 'queued', draft: {} })));
   const [consent, setConsent] = useState(false);
   const [choice, setChoice] = useState<Choice>(loadChoice);
@@ -201,8 +202,29 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
     }
     setBusy(false);
   };
+  const fillJob = async (j: Job) => {
+    const cut = j.ai?.cutout ?? j.out?.cutout;
+    if (!cut || !api) return;
+    patch(j.id, { filling: true, fillNote: undefined });
+    try {
+      const r = await clientFor(api).ai.fill(cut, j.draft.category ?? 'top');
+      if (!r.filled) patch(j.id, { filling: false, fillNote: 'بخش پنهانی پیدا نشد؛ لباس کامل است.' });
+      else { const f = await cleanFilled(r.image); patch(j.id, { filling: false, filled: f, look: 'filled',
+        fillNote: `${fa(Math.round(r.share * 100))}٪ از لباس با هوش مصنوعی (${r.engine === 'sd-inpaint' ? 'Stable Diffusion' : 'OpenCV'}) روی لپ‌تاپ تکمیل شد. اگر نخواستی، «بدون پس‌زمینه» را بزن.` }); }
+    } catch (e) { patch(j.id, { filling: false, fillNote: `تکمیل نشد: ${(e as Error).message}` }); }
+  };
   const ready = jobs.filter((j) => j.status === 'ready');
   const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
+  // Several clothes from one photo: cut out (laptop Apple) and read (laptop Qwen) without waiting for a tap.
+  const [autoRan, setAutoRan] = useState(false);
+  useEffect(() => {
+    if (!multi || autoRan || done < jobs.length || !avail.clean.length) return;
+    const pref = { clean: avail.clean.some((x) => x.id === 'parts') ? 'parts' : choice.clean, read: avail.read.some((x) => x.id === 'qwen') ? 'qwen' : choice.read };
+    if (pref.clean !== choice.clean || pref.read !== choice.read) { setChoice((c) => ({ ...c, ...pref })); return; }
+    if (outside.length) return; // never send a photo to a hosted engine without consent
+    setAutoRan(true); runEngines();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multi, autoRan, done, avail, choice]);
   const unsure = (j: Job) => !!j.out && (!j.out.analysis.ok || j.out.analysis.confidence < 0.5 || j.out.analysis.categoryConfidence < 0.6);
   const save = () => {
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
@@ -249,6 +271,8 @@ export function Review({ files, seeds, close, up, api, vision }: { files: File[]
             <div className="colors">{Object.entries(COLORS).map(([k, c]) => <button key={k} aria-label={c.label} title={c.label} className={'dot sm' + (j.draft.color === k ? ' on' : '')} style={{ background: c.hex }} onClick={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} />)}</div>
             <div className="chips wrap">{(Object.keys(SEASONS) as Season[]).map((x) => <button key={x} className={'chip' + (j.draft.season === x ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))}>{SEASONS[x]}</button>)}</div>
             <div className="chips wrap">{(Object.keys(OCCASIONS) as Occasion[]).map((o) => { const on = j.draft.occasions?.includes(o); return <button key={o} className={'chip' + (on ? ' on' : '')} onClick={() => patch(j.id, (y) => ({ draft: { ...y.draft, occasions: on ? y.draft.occasions!.filter((z) => z !== o) : [...(y.draft.occasions ?? []), o] } }))}>{OCCASIONS[o].label}</button>; })}</div>
+            {multi && api && (j.ai?.cutout || j.out?.cutout) && !j.filled && <button className="pill small outline" disabled={j.filling} onClick={() => fillJob(j)}>{j.filling ? 'در حال تکمیل روی لپ‌تاپ…' : 'تکمیل بخش‌های پنهان (هوش مصنوعی)'}</button>}
+            {j.fillNote && <div className="muted small">{j.fillNote}</div>}
             {(j.out?.cutout || j.ai) && <div className="seg" role="radiogroup" aria-label="عکس لباس">{LOOKS.filter(([k]) => hasLook(j, k)).map(([k, l]) => <button key={k} role="radio" aria-checked={(j.look ?? 'photo') === k} className={(j.look ?? 'photo') === k ? 'on' : ''} onClick={() => patch(j.id, { look: k })}>{l}</button>)}</div>}
           </div>}
         </div>

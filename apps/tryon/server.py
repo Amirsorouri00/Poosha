@@ -182,3 +182,133 @@ def check(body: Check):
         arrays = np.stack([np.asarray(i.resize((64, 64)), dtype=np.float32) / 255 for i in imgs])
         _, flagged = c["model"](images=arrays, clip_input=clip)
     return {"flagged": [bool(f) for f in flagged], "model": "SD safety checker (CLIP)"}
+
+
+# ---------- one worn garment out of a photo ----------
+# Human parsing (SCHP, already part of the try-on weights) labels each pixel: clothes, skin, hair, bag. In a box the user
+# drew, the biggest garment is the one they meant. Pixels of it covered by arms, hair, a bag or another garment are
+# marked hidden (alpha 1) so /fill completes only those; true openings such as armholes stay empty.
+_parse = {}
+GROUPS = {"top": ["Upper-clothes"], "layer": ["Coat"], "bottom": ["Pants", "Skirt"], "dress": ["Dress", "Jumpsuits"],
+          "shoes": ["Left-shoe", "Right-shoe"], "bag": ["Bag"], "accessory": ["Scarf", "Hat"]}
+SKIN = ["Face", "Left-arm", "Right-arm", "Left-leg", "Right-leg"]
+
+
+def _parsers():
+    if not _parse:
+        from model.SCHP import SCHP
+        sys.path.insert(0, str(CAT)) if str(CAT) not in sys.path else None
+        _parse["lip"] = SCHP(ckpt_path=str(W / "catvton/SCHP/exp-schp-201908261155-lip.pth"), device="cpu")
+        _parse["atr"] = SCHP(ckpt_path=str(W / "catvton/SCHP/exp-schp-201908301523-atr.pth"), device="cpu")
+    return _parse
+
+
+class Worn(BaseModel):
+    image: str = Field(max_length=12_000_000)
+
+
+@app.post("/garment")
+def garment(body: Worn):
+    img = _img(body.image)
+    p = _models if _models else _parsers()
+    with _lock:
+        lip, atr = np.array(p["lip"](img)), np.array(p["atr"](img))
+    if lip.shape != (img.height, img.width):
+        lip = cv2.resize(lip.astype(np.uint8), img.size, interpolation=cv2.INTER_NEAREST); atr = cv2.resize(atr.astype(np.uint8), img.size, interpolation=cv2.INTER_NEAREST)
+    total = lip.size
+    skin = (_parts(lip, SKIN, LIP) | _parts(atr, SKIN, ATR)).sum() / total
+    masks = {g: (_parts(lip, n, LIP) | _parts(atr, n, ATR)) for g, n in GROUPS.items()}
+    cat, m = max(masks.items(), key=lambda kv: kv[1].sum())
+    if skin < 0.02 or m.sum() / total < 0.05:
+        return {"person": False}
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m)
+    if n > 1:  # keep the main piece and pieces of a real size (two shoes, a jacket split by an arm)
+        big = stats[1:, cv2.CC_STAT_AREA].max()
+        m = np.isin(lab, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= big * 0.15]).astype(np.uint8)
+    hull = np.zeros_like(m)
+    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.fillPoly(hull, [cv2.convexHull(np.vstack(cs))], 1)
+    # Only things that lie over clothes count as covering it: arms, hands, hair, a bag, another garment. Skin seen through a
+    # neckline or between the legs is an opening, not a hidden part.
+    others = [x for g, ns in GROUPS.items() if g != cat for x in ns] + ["Left-arm", "Right-arm", "Hair", "Glove", "Belt"]
+    cover = (_parts(lip, others, LIP) | _parts(atr, others, ATR)).astype(bool)
+    hidden = (hull == 1) & (m == 0) & cover
+    hidden = cv2.morphologyEx(hidden.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    rgba = np.dstack([np.asarray(img), np.where(m == 1, 255, np.where(hidden == 1, 1, 0)).astype(np.uint8)])
+    b = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(b, "PNG")
+    return {"person": True, "category": cat, "hidden": round(float(hidden.sum()) / max(1, float(m.sum())), 3),
+            "image": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()}
+
+
+# ---------- fill hidden parts of a cut-out garment ----------
+# A garment photographed under another one has bites missing from its outline. The missing area is the gap between
+# the cut-out and its convex hull. Stable Diffusion inpainting fills it when its text encoder is present (sd-inpaint/
+# text_encoder + tokenizer), otherwise OpenCV's Telea inpainting does. Both results are labelled as AI-completed.
+_fill = {}
+WORDS = {"top": "shirt", "bottom": "trousers", "dress": "dress", "layer": "jacket", "shoes": "shoes", "bag": "bag", "accessory": "scarf"}
+
+
+def _sd_fill():
+    base = W / "sd-inpaint"
+    if "pipe" not in _fill and (base / "text_encoder").exists() and (base / "tokenizer").exists():
+        from diffusers import StableDiffusionInpaintPipeline, AutoencoderKL
+        vae = AutoencoderKL.from_pretrained(str(W / "vae"), torch_dtype=DTYPE)
+        _fill["pipe"] = StableDiffusionInpaintPipeline.from_pretrained(str(base), vae=vae, torch_dtype=DTYPE, variant="fp16", safety_checker=None,
+                                                                         feature_extractor=None).to(DEVICE)
+    return _fill.get("pipe")
+
+
+class Fill(BaseModel):
+    image: str = Field(max_length=12_000_000)  # a transparent PNG cut-out
+    category: str = "top"
+    seed: int = 7
+
+
+@app.post("/fill")
+def fill(body: Fill):
+    try:
+        rgba = Image.open(io.BytesIO(base64.b64decode(body.image.split(",", 1)[1]))).convert("RGBA")
+    except Exception:
+        raise HTTPException(422, "تصویر نامعتبر است")
+    a = np.asarray(rgba)[:, :, 3]
+    solid = (a > 127).astype(np.uint8)
+    marked = ((a > 0) & (a <= 2)).astype(np.uint8)  # hidden pixels marked by /garment
+    cs, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not cs:
+        raise HTTPException(422, "لباسی در عکس پیدا نشد")
+    hull = np.zeros_like(solid)
+    cv2.fillPoly(hull, [cv2.convexHull(np.vstack(cs))], 1)
+    # Worn garments: exactly the pixels the parser saw covered. Flat photos: bites out of the outline, minus thin slivers.
+    # (Soft cut-out edges also have alpha 1-2 here and there; a real mark is a sizeable area.)
+    gap = marked if marked.sum() > 0.01 * max(1, solid.sum()) else cv2.morphologyEx(((hull == 1) & (solid == 0)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    share = float(gap.sum()) / max(1.0, float(hull.sum()))
+    if share < 0.02:
+        return {"image": body.image, "filled": False, "share": round(share, 3), "engine": "none"}
+    white = Image.new("RGB", rgba.size, "white"); white.paste(rgba, mask=Image.fromarray(solid * 255))
+    t0 = time.time()
+    with _lock:
+        pipe = _sd_fill()
+        if pipe:
+            w, h = rgba.size; s = 512 / max(w, h); size = (max(64, int(w * s) // 8 * 8), max(64, int(h * s) // 8 * 8))
+            g = torch.Generator(device="cpu").manual_seed(body.seed)
+            out = pipe(prompt=f"product photo of a single {WORDS.get(body.category, 'garment')}, same fabric and colour, plain white background",
+                       negative_prompt="person, hands, text, other clothes", image=white.resize(size), mask_image=Image.fromarray(gap * 255).resize(size),
+                       num_inference_steps=25, guidance_scale=6, generator=g).images[0].resize(rgba.size)
+            engine = "sd-inpaint"
+            if DEVICE == "mps":
+                torch.mps.empty_cache()
+        else:
+            # Background counts as unknown too, so white never bleeds in; the gap starts from the garment's own colour.
+            # Colours come from inside the garment: its edge often carries a strip of the neighbouring piece.
+            core = cv2.erode(solid, np.ones((11, 11), np.uint8)); core = core if core.sum() > 100 else solid
+            src = np.asarray(white).copy(); src[core == 0] = np.median(src[core == 1], axis=0).astype(np.uint8)
+            unknown = ((core == 0) * 255).astype(np.uint8)
+            out = Image.fromarray(cv2.inpaint(src, unknown, 9, cv2.INPAINT_TELEA))
+            engine = "opencv"
+    # Original pixels stay; only the gap is new. The outline becomes the hull.
+    res = Image.composite(rgba.convert("RGB"), out, Image.fromarray((solid * 255) if pipe else (core * 255))).convert("RGBA")
+    res.putalpha(Image.fromarray(np.maximum(solid, gap) * 255))
+    b = io.BytesIO(); res.save(b, "PNG")
+    return {"image": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode(), "filled": True, "share": round(share, 3), "engine": engine,
+            "ms": int((time.time() - t0) * 1000)}

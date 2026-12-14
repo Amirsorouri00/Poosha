@@ -47,6 +47,8 @@ def _lift_tool() -> str | None:
 LIFT = _lift_tool()
 CLEANERS = {
     "mac": {"label": "لپ‌تاپ (Apple)", "ready": bool(LIFT), "hosted": False},
+    # Worn clothes: human parsing on the laptop keeps only the garment (not arms or face); other photos use Apple's cut.
+    "parts": {"label": "لباس تن (لپ‌تاپ)", "ready": bool(LIFT), "hosted": False},
     "gpu": {"label": "GPU (BiRefNet)", "ready": bool(FAL_KEY), "hosted": True},
     "qwen-edit": {"label": "Qwen Image Edit", "ready": bool(FAL_KEY), "hosted": True},
     "gpt-image": {"label": "GPT Image", "ready": bool(READERS["gpt"]["key"]), "hosted": True},
@@ -174,6 +176,17 @@ async def clean(body: EngineBody, _: str = Depends(current_user)):
     _check(body, c["hosted"])
     if body.engine == "mac":
         return await _lift(body.image)
+    if body.engine == "parts":
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                res = await client.post(f"{env('TRYON_URL', 'http://127.0.0.1:8100').rstrip('/')}/garment", json={"image": body.image})
+                res.raise_for_status()
+                g = res.json()
+            if g.get("person"):
+                return {"image": g["image"], "engine": "parts", "cutout": True, "category": g["category"], "hidden": g["hidden"]}
+        except httpx.HTTPError:
+            pass  # parser not running: Apple's cut still works
+        return {**(await _lift(body.image)), "engine": "parts"}
     try:
         async with httpx.AsyncClient(timeout=180) as client:
             if body.engine == "gpt-image":
@@ -197,6 +210,28 @@ async def clean(body: EngineBody, _: str = Depends(current_user)):
         _fail(e)
     # The GPU engine returns a transparent cut-out; the edit engines return a finished catalogue photo.
     return {"image": image, "engine": body.engine, "cutout": body.engine == "gpu"}
+
+
+class FillBody(BaseModel):
+    image: str = Field(max_length=12_000_000)
+    category: str = "top"
+
+
+@router.post("/fill")
+async def fill(body: FillBody, _: str = Depends(current_user)):
+    """Completes parts of a cut-out hidden under other clothes, on the laptop (never a hosted service).
+    The result is marked filled so clients label it «تکمیل‌شده با هوش مصنوعی» and can keep the original."""
+    if not body.image.startswith("data:image/png;base64,"):
+        raise HTTPException(422, "تصویر نامعتبر است")
+    try:
+        async with httpx.AsyncClient(timeout=300) as client:
+            res = await client.post(f"{env('TRYON_URL', 'http://127.0.0.1:8100').rstrip('/')}/fill", json={"image": body.image, "category": body.category})
+            if res.status_code == 422:
+                raise HTTPException(422, res.json().get("detail", "تصویر نامعتبر است"))
+            res.raise_for_status()
+            return res.json()
+    except httpx.HTTPError as e:
+        _fail(e)
 
 
 async def _lift(image: str) -> dict:

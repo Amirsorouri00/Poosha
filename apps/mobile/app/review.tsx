@@ -11,16 +11,17 @@ import { finishServerClean, pending, photoData, processPhoto, type Processed } f
 import { client, useStore } from '../src/store';
 import { C, Chip, Icon, IconBtn, Pic, Pill } from '../src/ui';
 
-type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; open?: boolean; ai?: { cutout: string | null; pretty: string; engine: string }; aiError?: string; readBy?: string };
-type Look = 'ai' | 'pretty' | 'cut' | 'photo';
-const LOOKS: [Look, string][] = [['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
-const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
-const hasLook = (j: Job, k: Look) => k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
+type Job = { id: string; uri: string; seed?: Partial<Garment>; status: 'queued' | 'working' | 'ready' | 'error'; out?: Processed; draft: Partial<Garment>; look?: Look; open?: boolean; ai?: { cutout: string | null; pretty: string; engine: string }; aiError?: string; readBy?: string; filled?: { image: string; engine: string }; filling?: boolean; fillNote?: string };
+type Look = 'filled' | 'ai' | 'pretty' | 'cut' | 'photo';
+const LOOKS: [Look, string][] = [['filled', 'تکمیل‌شده با هوش مصنوعی'], ['ai', 'هوش مصنوعی'], ['pretty', 'مرتب‌شده'], ['cut', 'بدون پس‌زمینه'], ['photo', 'عکس اصلی']];
+const imageOf = (j: Job) => { const o = j.out; if (!o) return undefined; const l = j.look ?? 'photo'; return (l === 'filled' && j.filled?.image) || (l === 'ai' && j.ai?.pretty) || (l === 'pretty' && o.pretty) || (l !== 'photo' && o.cutout) || o.photo; };
+const hasLook = (j: Job, k: Look) => k === 'filled' ? !!j.filled : k === 'ai' ? !!j.ai : k === 'pretty' ? !!j.out?.pretty : k === 'cut' ? !!j.out?.cutout : true;
 const KEY = 'poosha.engines';
 
 export default function Review() {
   const { up } = useStore();
   const [seeds] = useState(() => pending.seeds);
+  const [multi] = useState(() => !!pending.multi);
   const [jobs, setJobs] = useState<Job[]>(() => pending.uris.map((uri, i) => ({ id: `${Date.now()}-${i}`, uri, seed: pending.seeds?.[i], status: 'queued', draft: {} })));
   const patch = (id: string, p: Partial<Job> | ((j: Job) => Partial<Job>)) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...(typeof p === 'function' ? p(j) : p) } : j)));
   useEffect(() => {
@@ -69,7 +70,28 @@ export default function Review() {
     }
     setBusy(false);
   };
+  const fillJob = async (j: Job) => {
+    const cut = j.ai?.cutout ?? j.out?.cutout;
+    if (!cut) return;
+    patch(j.id, { filling: true, fillNote: undefined });
+    try {
+      const r = await client.ai.fill(cut, j.draft.category ?? 'top');
+      if (!r.filled) patch(j.id, { filling: false, fillNote: 'بخش پنهانی پیدا نشد؛ لباس کامل است.' });
+      else { const f = finishServerClean({ image: r.image, cutout: true, engine: r.engine }); patch(j.id, { filling: false, filled: { image: f.pretty, engine: r.engine }, look: 'filled',
+        fillNote: `${fa(Math.round(r.share * 100))}٪ از لباس با هوش مصنوعی (${r.engine === 'sd-inpaint' ? 'Stable Diffusion' : 'OpenCV'}) روی لپ‌تاپ تکمیل شد. اگر نخواستی، «بدون پس‌زمینه» را بزن.` }); }
+    } catch (e) { patch(j.id, { filling: false, fillNote: `تکمیل نشد: ${(e as Error).message}` }); }
+  };
   const ready = jobs.filter((j) => j.status === 'ready');
+  // Several clothes from one photo: cut out on the laptop (human parsing, else Apple) and read with Qwen there, without waiting for a tap.
+  const [autoRan, setAutoRan] = useState(false);
+  const allDone = jobs.every((j) => j.status === 'ready' || j.status === 'error');
+  useEffect(() => {
+    if (!multi || autoRan || !allDone || !avail.clean.length) return;
+    const pref = { clean: avail.clean.some((x) => x.id === 'parts') ? 'parts' : choice.clean, read: avail.read.some((x) => x.id === 'qwen') ? 'qwen' : choice.read };
+    if (pref.clean !== choice.clean || pref.read !== choice.read) { setChoice((c) => ({ ...c, ...pref })); return; }
+    if (outside.length) return; // never send a photo to a hosted engine without consent
+    setAutoRan(true); runEngines();
+  }, [multi, autoRan, allDone, avail, choice]);
   const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
   const save = () => {
     up((s) => ready.reduce((st, j) => upsertGarment(st, {
@@ -77,7 +99,7 @@ export default function Review() {
       occasions: j.draft.occasions?.length ? j.draft.occasions : ['daily'], season: j.draft.season ?? 'all', brand: j.draft.brand, notes: j.draft.notes,
       image: imageOf(j),
     }), s));
-    pending.uris = []; pending.seeds = undefined;
+    pending.uris = []; pending.seeds = undefined; pending.multi = undefined;
     router.back();
   };
   return (
@@ -129,6 +151,8 @@ export default function Review() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(CATEGORIES) as Category[]).map((c) => <Chip key={c} label={CATEGORIES[c]} on={j.draft.category === c} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, category: c } }))} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{Object.entries(COLORS).map(([k, c]) => <Pressable key={k} accessibilityLabel={c.label} onPress={() => patch(j.id, (x) => ({ draft: { ...x.draft, color: k } }))} style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: c.hex, borderWidth: j.draft.color === k ? 3 : 1, borderColor: j.draft.color === k ? C.ink : C.line }} />)}</View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>{(Object.keys(SEASONS) as Season[]).map((x) => <Chip key={x} label={SEASONS[x]} on={j.draft.season === x} onPress={() => patch(j.id, (y) => ({ draft: { ...y.draft, season: x } }))} />)}</View>
+                {multi && (j.ai?.cutout || j.out?.cutout) && !j.filled && <Pill small kind="outline" title={j.filling ? 'در حال تکمیل روی لپ‌تاپ…' : 'تکمیل بخش‌های پنهان (هوش مصنوعی)'} disabled={j.filling} onPress={() => fillJob(j)} />}
+                {j.fillNote ? <Text style={{ color: C.muted, fontSize: 11.5, textAlign: 'left' }}>{j.fillNote}</Text> : null}
                 {(j.out?.cutout || j.ai) && <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>{LOOKS.filter(([k]) => hasLook(j, k)).map(([k, l]) => <Chip key={k} label={l} on={(j.look ?? 'photo') === k} onPress={() => patch(j.id, { look: k })} />)}</View>}
               </View>}
             </View>);

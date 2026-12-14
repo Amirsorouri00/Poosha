@@ -92,7 +92,8 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
 }
 
 /** Photos picked in the add sheet, handed to the review screen. */
-export const pending: { uris: string[]; seeds?: Partial<Garment>[] } = { uris: [] };
+/** multi: crops from one photo of several clothes (review offers to complete hidden parts). */
+export const pending: { uris: string[]; seeds?: Partial<Garment>[]; multi?: boolean } = { uris: [] };
 
 /**
  * Product link → the shop's own page read on this phone (no Poosha server needed) → product photo saved to

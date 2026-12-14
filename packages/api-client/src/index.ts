@@ -120,6 +120,8 @@ export function createClient(baseUrl: string, kv: KV) {
       tryonHealth: () => call<{ ready: boolean; device?: string; licence?: string }>('/tryon/health'),
       pieces: (image: string, engine: string, consent: boolean) => call<{ pieces: { category: string; color: string }[]; engine: string; model: string }>('/ai/pieces', { image, engine, consent }),
       clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
+      /** Completes parts of a cut-out hidden by other clothes, on the laptop. filled=false when nothing was missing. */
+      fill: (image: string, category: string) => call<{ image: string; filled: boolean; engine: string; share: number }>('/ai/fill', { image, category }),
     },
     sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
     /** Shops and brands collected where robots.txt allows; prices as listed on the collection date. */
