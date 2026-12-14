@@ -9,6 +9,7 @@ import { clientFor } from './api';
 import { Icon, Pic, canvasOf, load, resize } from './kit';
 import { FlatLay } from './today';
 import { Wishlist } from './wishlist';
+import { Community } from './community';
 import { addWish } from '@poosha/core/wish';
 
 type Up = (f: (x: State) => State, msg?: string) => void;
@@ -21,7 +22,7 @@ export function Discover({ s, up, byId, api }: { s: State; up: Up; byId: (id: st
   const [engine, setEngine] = useState('device');
   const [consent, setConsent] = useState(false);
   const [err, setErr] = useState('');
-  const [view, setView] = useState<'inspo' | 'wish'>('inspo');
+  const [view, setView] = useState<'inspo' | 'wish' | 'community'>('inspo');
   useEffect(() => { if (api) clientFor(api).ai.engines().then((e) => setEngines(e.read)).catch(() => {}); }, [api]);
   const read = async (src: string) => {
     setBusy(true); setErr('');
@@ -43,8 +44,8 @@ export function Discover({ s, up, byId, api }: { s: State; up: Up; byId: (id: st
   const setP = (i: number, p: Partial<Piece>) => setPieces((x) => x.map((y, j) => (j === i ? { ...y, ...p, confidence: 1 } : y)));
   return (
     <div style={{ marginTop: 10 }}>
-      <div className="seg">{([['inspo', 'الهام'], ['wish', `آرزوها${s.wishlist?.length ? ' · ' + s.wishlist.length.toLocaleString('fa') : ''}`]] as const).map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
-      {view === 'wish' ? <Wishlist s={s} up={up} byId={byId} /> : <>
+      <div className="seg">{([['inspo', 'الهام'], ['wish', `آرزوها${s.wishlist?.length ? ' · ' + s.wishlist.length.toLocaleString('fa') : ''}`], ['community', 'جامعه']] as const).map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
+      {view === 'community' ? <Community s={s} up={up} api={api} /> : view === 'wish' ? <Wishlist s={s} up={up} byId={byId} /> : <>
       <h2 className="sec" style={{ marginTop: 0 }}>از الهام تا کمد</h2>
       <p className="muted small">عکس یک استایل را بده؛ پوشا تکه‌هایش را حدس می‌زند و نزدیک‌ترین لباس‌های خودت را پیدا می‌کند.</p>
       {engines.length > 0 && <div className="chips wrap">

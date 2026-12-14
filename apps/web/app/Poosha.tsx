@@ -16,6 +16,7 @@ import { Dock, FlatLay, Header, Today, type Tab } from './today';
 import { Trips } from './trips';
 import { AddToCollection, Collections } from './collections';
 import { AvatarSetup, TryOn } from './avatar';
+import { ShareSheet } from './community';
 import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
@@ -229,6 +230,7 @@ function Looks({ s, up, byId, go, api }: { s: State; up: Up; byId: ById; go: (t:
   const [date, setDate] = useState(today());
   const [view, setView] = useState<'looks' | 'trips' | 'cols'>('looks');
   const [toCol, setToCol] = useState<string | null>(null);
+  const [share, setShare] = useState<Look | null>(null);
   return (
     <>
       <h1>لوک‌بوک</h1>
@@ -240,10 +242,12 @@ function Looks({ s, up, byId, go, api }: { s: State; up: Up; byId: ById; go: (t:
         <button className="btn ghost" onClick={() => up((x) => planLook(x, date, l.ids, l.title), 'به تقویم اضافه شد')}>برنامه</button>
         <button className="btn ghost" onClick={() => setToCol(l.id)}>مجموعه</button>
         <button className="btn ghost" onClick={() => setTryIds(l.ids)}>پرو</button>
+        <button className="btn ghost" onClick={() => setShare(l)}>هم‌رسانی</button>
         <button className="btn danger" onClick={() => up((x) => unsaveLook(x, l.id))}>حذف</button>
       </>} />) : <div className="empty"><p>هنوز استایلی ذخیره نکرده‌ای.</p><button className="btn" onClick={() => go('stylist')}>بپرس از استایلیست</button></div>}
       {toCol && <AddToCollection s={s} up={up} entry={{ kind: 'look', id: toCol }} close={() => setToCol(null)} />}
       {tryIds && <TryOn api={api} ids={tryIds} byId={byId} close={() => setTryIds(null)} />}
+      {share && <ShareSheet api={api} look={share} s={s} close={() => setShare(null)} done={() => { setShare(null); up((x) => x, 'هم‌رسانی شد؛ در «کشف ← جامعه» می‌بینی'); }} />}
       </>}
     </>
   );

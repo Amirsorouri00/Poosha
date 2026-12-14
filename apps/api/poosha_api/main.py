@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, auth, config as C, engines, importer, storage, sync, tryon
+from . import ai, auth, config as C, engines, importer, social, storage, sync, tryon
 from .db import Media, Session, init, new_id
 
 init()
@@ -18,6 +18,7 @@ app.include_router(sync.router)
 app.include_router(ai.router)
 app.include_router(engines.router)
 app.include_router(tryon.router)
+app.include_router(social.router)
 app.include_router(importer.router)
 
 if not C.env("S3_ENDPOINT"):

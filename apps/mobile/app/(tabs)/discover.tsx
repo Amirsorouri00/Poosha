@@ -42,6 +42,7 @@ export default function Discover() {
       <Header />
       <Screen>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[st.h1, { flex: 1 }]}>از الهام تا کمد</Text>
+          <Pill small kind="outline" title="جامعه" onPress={() => router.push('/community')} style={{ marginEnd: 6 }} />
           <Pill small kind="outline" title={`آرزوها${s.wishlist?.length ? ' · ' + s.wishlist.length.toLocaleString('fa') : ''}`} onPress={() => router.push('/wishlist')} /></View>
         <Text style={[st.muted, { textAlign: 'left' }]}>عکس یک استایل را بده؛ پوشا تکه‌هایش را حدس می‌زند و نزدیک‌ترین لباس‌های خودت را پیدا می‌کند.</Text>
         {engines.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>

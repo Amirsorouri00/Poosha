@@ -149,3 +149,36 @@ def tryon(body: TryOn):
         if DEVICE == "mps":
             torch.mps.empty_cache()
     return {"image": _url(img), "ms": int((time.time() - t0) * 1000), "steps": body.steps, "device": DEVICE}
+
+
+# ---------- image check for community posts ----------
+# Stable Diffusion's safety checker (a CLIP model already in the inpainting weights), on the CPU so it never waits for a render.
+_checker = {}
+
+
+def _load_checker():
+    if not _checker:
+        from diffusers.pipelines.stable_diffusion.safety_checker import StableDiffusionSafetyChecker
+        from transformers import CLIPImageProcessor
+        base = W / "sd-inpaint"
+        _checker["proc"] = CLIPImageProcessor.from_pretrained(str(base / "feature_extractor"))
+        _checker["model"] = StableDiffusionSafetyChecker.from_pretrained(str(base / "safety_checker"), variant="fp16", torch_dtype=torch.float32).eval()
+    return _checker
+
+
+class Check(BaseModel):
+    images: list[str] = Field(min_length=1, max_length=8)
+
+
+@app.post("/check")
+def check(body: Check):
+    try:
+        imgs = [_img(u) for u in body.images]
+    except Exception:
+        raise HTTPException(422, "تصویر نامعتبر است")
+    c = _load_checker()
+    with torch.no_grad():
+        clip = c["proc"](imgs, return_tensors="pt").pixel_values
+        arrays = np.stack([np.asarray(i.resize((64, 64)), dtype=np.float32) / 255 for i in imgs])
+        _, flagged = c["model"](images=arrays, clip_input=clip)
+    return {"flagged": [bool(f) for f in flagged], "model": "SD safety checker (CLIP)"}

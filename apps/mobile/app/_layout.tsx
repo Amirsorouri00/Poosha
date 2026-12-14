@@ -27,6 +27,11 @@ export default function Root() {
           <Stack.Screen name="trip" />
           <Stack.Screen name="collection" />
           <Stack.Screen name="wishlist" />
+          <Stack.Screen name="community" />
+          <Stack.Screen name="u" />
+          <Stack.Screen name="post" />
+          <Stack.Screen name="share" />
+          <Stack.Screen name="moderation" />
           <Stack.Screen name="avatar" />
           <Stack.Screen name="trip-new" options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="receipt" options={{ presentation: 'fullScreenModal' }} />

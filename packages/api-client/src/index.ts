@@ -4,6 +4,7 @@ import {
   buildPrompt, parseModelLooks, seasonFor, styleRules, type StyleContext,
   type Garment, type Look, type PlanEntry, type Profile, type State, type StyleRequest, type StyleResult,
 } from '@poosha/core';
+import type { Card, LookSnap, Post, ProfileView } from '@poosha/core/social';
 
 export interface User { id: string; email: string | null; phone: string | null; name: string }
 export interface Session { access: string; refresh: string; expiresIn: number; user: User }
@@ -120,6 +121,31 @@ export function createClient(baseUrl: string, kv: KV) {
       clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
     },
     sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
+    /** Community. Nothing is shared until the user posts a look; profiles start private. */
+    social: {
+      me: () => call<Card & { bio: string; requests: number; moderator: boolean }>('/social/me'),
+      updateMe: (p: Partial<Card & { bio: string }>) => call<Card & { bio: string }>('/social/me', p, { method: 'PUT' }),
+      search: (q: string) => call<{ people: Card[] }>('/social/search?q=' + encodeURIComponent(q)),
+      profile: (handle: string) => call<ProfileView>('/social/u/' + encodeURIComponent(handle)),
+      follow: (handle: string) => call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'POST' }),
+      unfollow: (handle: string) => call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
+      removeFollower: (handle: string) => call('/social/followers/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
+      requests: () => call<{ requests: Card[] }>('/social/requests'),
+      answer: (handle: string, accept: boolean) => call('/social/requests/' + encodeURIComponent(handle) + (accept ? '/accept' : '/decline'), undefined, { method: 'POST' }),
+      feed: (before?: number) => call<{ posts: Post[] }>('/social/feed' + (before ? '?before=' + before : '')),
+      top: () => call<{ posts: Post[] }>('/social/top'),
+      post: (id: string) => call<Post>('/social/posts/' + id),
+      share: (look: LookSnap, o: { caption?: string; place?: string; audience?: 'followers' | 'public'; restyleOf?: string }) => call<Post>('/social/posts', { look, ...o }),
+      remove: (id: string) => call('/social/posts/' + id, undefined, { method: 'DELETE' }),
+      like: (id: string, on: boolean) => call<{ liked: boolean }>('/social/posts/' + id + '/like', undefined, { method: on ? 'POST' : 'DELETE' }),
+      comment: (id: string, text: string) => call<Post>('/social/posts/' + id + '/comments', { text }),
+      deleteComment: (id: string) => call('/social/comments/' + id, undefined, { method: 'DELETE' }),
+      block: (handle: string, on: boolean) => call('/social/block/' + encodeURIComponent(handle), undefined, { method: on ? 'POST' : 'DELETE' }),
+      blocks: () => call<{ people: Card[] }>('/social/blocks'),
+      report: (target: 'post' | 'comment' | 'user', id: string, reason = '') => call('/social/report', { target, id, reason }),
+      queue: () => call<{ posts: (Post & { reports: string[] })[] }>('/social/mod/queue'),
+      verdict: (id: string, v: 'ok' | 'hidden') => call('/social/mod/' + id + '/' + v, undefined, { method: 'POST' }),
+    },
   };
 }
 

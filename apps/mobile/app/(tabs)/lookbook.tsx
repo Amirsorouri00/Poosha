@@ -45,7 +45,7 @@ export default function Lookbook() {
           {s.saved.map((l) => (
             <View key={l.id} style={{ width: '48%', backgroundColor: '#fff', padding: 8 }}>
               <FlatLay ids={l.ids} byId={byId} height={190} />
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text numberOfLines={1} style={{ flex: 1, fontSize: 13, fontWeight: '600', textAlign: 'left' }}>{l.title}</Text><IconBtn n="dress" label="پرو روی آواتار" size={32} onPress={() => router.push({ pathname: '/avatar', params: { ids: l.ids.join(',') } })} /><IconBtn n="bookmark" label="افزودن به مجموعه" size={32} onPress={() => setToCol(l.id)} /><IconBtn n="trash" label="حذف" size={32} onPress={() => up((x) => unsaveLook(x, l.id))} /></View>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text numberOfLines={1} style={{ flex: 1, fontSize: 13, fontWeight: '600', textAlign: 'left' }}>{l.title}</Text><IconBtn n="send" label="هم‌رسانی در جامعه" size={32} onPress={() => router.push({ pathname: '/share', params: { look: l.id } })} /><IconBtn n="dress" label="پرو روی آواتار" size={32} onPress={() => router.push({ pathname: '/avatar', params: { ids: l.ids.join(',') } })} /><IconBtn n="bookmark" label="افزودن به مجموعه" size={32} onPress={() => setToCol(l.id)} /><IconBtn n="trash" label="حذف" size={32} onPress={() => up((x) => unsaveLook(x, l.id))} /></View>
             </View>))}
         </View> : <View style={{ backgroundColor: '#fff', padding: 36, alignItems: 'center', gap: 12 }}>
           <Text style={{ color: C.muted, textAlign: 'center' }}>هنوز استایلی ذخیره نکرده‌ای. در امروز یا استایلیست، نشانه‌ی ذخیره را بزن.</Text>

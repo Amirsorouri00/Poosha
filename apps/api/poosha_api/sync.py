@@ -57,6 +57,8 @@ def delete_account(uid: str = Depends(current_user)):
             remove_media(m.key)
         s.execute(delete(Media).where(Media.user_id == uid))
         s.execute(delete(Item).where(Item.user_id == uid))
+        from .social import delete_user_social
+        delete_user_social(s, uid)
         s.delete(s.get(User, uid))
         s.commit()
     return {"deleted": True}

@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover and the wishlist are done; shopping search and price alerts wait for authorised retailer feeds. M6 laptop AI (fine-tuned stylist, photo reading, try-on) runs on the MacBook; the phone link is next. M8 reminders are built.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover and the wishlist are done; shopping search and price alerts wait for authorised retailer feeds. M6 laptop AI (fine-tuned stylist, photo reading, background removal, try-on) runs on the MacBook and the phone uses it over Wi-Fi. M7 community (follow, feed, comments, restyle, Top 100, privacy, moderation) is built. M8 reminders are built.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,22 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M7 Community: follow, feed, comments, restyle, weekly Top 100, privacy and moderation, 2026-12-14**
+
+- **Privacy:** nothing is shared by default. Profiles start private; followers need approval. A look is shared only when its owner posts it, as a snapshot of its pieces (name, category, colour and, optionally, their photos). The rest of the closet, the try-on avatar and renders are never sent. Sample pieces are left out. A public profile can post to everyone; a private one only to approved followers. Private profiles are found only by their exact handle.
+- **Community:** handles and bios, follow requests (accept, decline, remove a follower), a feed of people you follow, likes, comments, the weekly Top 100 (public looks from public profiles, ranked by likes in the last 7 days), title and place on a post. **Restyle** matches a friend's pieces to your own closet with the Discover matcher and says honestly what is missing; the result can be saved and shared, linked to the original.
+- **Safety:** block (hides both people everywhere and removes follows), report a post, comment or account, a Persian and English insult filter that also refuses phone numbers and links, and a photo check on the laptop before anyone else sees a post. The check is Stable Diffusion's safety checker from the try-on weights, run on the CPU by `apps/tryon` (`/check`). A flagged photo, 3 reports, or a checker that is off sends a post to review: only its owner sees it until a moderator decides. Moderators are user ids in `POOSHA_MODERATORS` and get a queue on web and mobile. Deleting an account removes everything it posted, liked, commented, followed or reported.
+- Server `apps/api/poosha_api/social.py`; shared `@poosha/core/social`; phone screens `community`, `u`, `post`, `share`, `moderation` (from Discover «جامعه» and the share button on lookbook cards); web under Discover «جامعه» and «هم‌رسانی» on saved looks.
+
+Checks run:
+
+- `scripts/social-check.py` (in-process API, throwaway SQLite, 5 synthetic accounts): 32 pass, 0 fail. It covers private-by-default, request vs access, follower-only and public visibility, the text filter, Top 100, restyle link, block, reports to review, checker-off pending, the moderator gate and account deletion.
+- Photo check on the 12 clothed CatVTON demo photos: all 8 garment photos pass; 1 of 4 person photos (a woman in a tank top) is flagged. This is a known false positive of this checker, which is why flags go to review rather than being hidden. About 4 s for the first call, including loading.
+- Web at 375 px against the laptop API with two synthetic accounts: sign in, find a public profile, follow (immediate), open the look, restyle (honest no-match on a sample-only closet), comment, an insult refused with its Persian message, like. RTL layout checked by screenshot.
+- `npm test`: 40 pass. Web and mobile type-check; web builds; mobile bundles for iOS.
+
+Not run: the phone screens on a device; two phones following each other; the moderator queue with a real moderator id; image check on real user photos; push notifications for follows and comments (not built).
 
 **M6 Laptop AI: stylist, photo reading and try-on on the owner's MacBook, 2026-12-14**
 
