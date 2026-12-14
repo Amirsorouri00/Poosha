@@ -286,25 +286,31 @@ def fill(body: Fill):
     if share < 0.02:
         return {"image": body.image, "filled": False, "share": round(share, 3), "engine": "none"}
     white = Image.new("RGB", rgba.size, "white"); white.paste(rgba, mask=Image.fromarray(solid * 255))
+    # Background counts as unknown too, so white never bleeds in; the gap starts from the garment's own colour.
+    # Colours come from inside the garment: its edge often carries a strip of the neighbouring piece.
+    core = cv2.erode(solid, np.ones((11, 11), np.uint8)); core = core if core.sum() > 100 else solid
+    src = np.asarray(white).copy(); src[core == 0] = np.median(src[core == 1], axis=0).astype(np.uint8)
+    seeded = Image.fromarray(cv2.inpaint(src, ((core == 0) * 255).astype(np.uint8), 9, cv2.INPAINT_TELEA))
     t0 = time.time()
     with _lock:
         pipe = _sd_fill()
         if pipe:
-            w, h = rgba.size; s = 512 / max(w, h); size = (max(64, int(w * s) // 8 * 8), max(64, int(h * s) // 8 * 8))
+            # SD starts from the OpenCV fill (strength < 1) so it keeps the colour and adds texture. Square 512 input:
+            # other sizes come out as noise on Apple GPUs. "Product photo" prompts drew text and logos in the gap.
+            w, h = rgba.size; S = max(w, h); off = ((S - w) // 2, (S - h) // 2)
+            init = np.asarray(white).copy(); init[gap == 1] = np.asarray(seeded)[gap == 1]
+            sq = Image.new("RGB", (S, S), "white"); sq.paste(Image.fromarray(init), off)
+            m = Image.new("L", (S, S), 0); m.paste(Image.fromarray(cv2.dilate(gap, np.ones((5, 5), np.uint8)) * 255), off)
             g = torch.Generator(device="cpu").manual_seed(body.seed)
-            out = pipe(prompt=f"product photo of a single {WORDS.get(body.category, 'garment')}, same fabric and colour, plain white background",
-                       negative_prompt="person, hands, text, other clothes", image=white.resize(size), mask_image=Image.fromarray(gap * 255).resize(size),
-                       num_inference_steps=25, guidance_scale=6, generator=g).images[0].resize(rgba.size)
+            out = pipe(prompt=f"close-up of the same {WORDS.get(body.category, 'garment')} fabric, same colour and texture, seamless continuation",
+                       negative_prompt="text, letters, logo, print, person, hands, other clothes", image=sq.resize((512, 512)),
+                       mask_image=m.resize((512, 512)), strength=0.75, num_inference_steps=30, guidance_scale=5,
+                       generator=g).images[0].resize((S, S)).crop((off[0], off[1], off[0] + w, off[1] + h))
             engine = "sd-inpaint"
             if DEVICE == "mps":
                 torch.mps.empty_cache()
         else:
-            # Background counts as unknown too, so white never bleeds in; the gap starts from the garment's own colour.
-            # Colours come from inside the garment: its edge often carries a strip of the neighbouring piece.
-            core = cv2.erode(solid, np.ones((11, 11), np.uint8)); core = core if core.sum() > 100 else solid
-            src = np.asarray(white).copy(); src[core == 0] = np.median(src[core == 1], axis=0).astype(np.uint8)
-            unknown = ((core == 0) * 255).astype(np.uint8)
-            out = Image.fromarray(cv2.inpaint(src, unknown, 9, cv2.INPAINT_TELEA))
+            out = seeded
             engine = "opencv"
     # Original pixels stay; only the gap is new. The outline becomes the hull.
     res = Image.composite(rgba.convert("RGB"), out, Image.fromarray((solid * 255) if pipe else (core * 255))).convert("RGBA")
