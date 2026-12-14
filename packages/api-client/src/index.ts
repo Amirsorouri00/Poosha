@@ -150,16 +150,26 @@ export function createClient(baseUrl: string, kv: KV) {
 }
 
 // ---------- offline-first sync ----------
-export interface SyncMeta { cursor: number; shadow: Record<string, string> }
+/** photos: garment id → the server copy of its local photo. The device keeps its own copy; only synced records carry the URL. */
+export interface SyncMeta { cursor: number; shadow: Record<string, string>; photos?: Record<string, { src: string; url: string }> }
 export const emptyMeta = (): SyncMeta => ({ cursor: 0, shadow: {} });
 type Kind = 'garment' | 'look' | 'plan' | 'profile';
 interface Rec { kind: Kind; id: string; data: unknown }
 interface Change { kind: Kind; id: string; data: unknown; deleted: boolean; updatedAt: number }
 const key = (k: string, id: string) => k + ':' + id;
 
-function toRecords(s: State): Map<string, Rec> {
+const LOCAL = /^(data:|file:|content:|ph:)/;
+const fingerprint = (src: string) => `${src.length}:${src.slice(0, 48)}:${src.slice(-48)}`;
+type Photos = NonNullable<SyncMeta['photos']>;
+/** The synced form of a garment: its local photo swapped for the uploaded copy (or dropped if not uploaded yet). */
+function forServer(g: Garment, photos: Photos): Garment {
+  if (!g.image || !LOCAL.test(g.image)) return g;
+  const up = photos[g.id];
+  return { ...g, image: up && up.src === fingerprint(g.image) ? up.url : undefined };
+}
+function toRecords(s: State, photos: Photos = {}): Map<string, Rec> {
   const m = new Map<string, Rec>();
-  for (const g of s.wardrobe) if (!g.sample) m.set(key('garment', g.id), { kind: 'garment', id: g.id, data: g });
+  for (const g of s.wardrobe) if (!g.sample) m.set(key('garment', g.id), { kind: 'garment', id: g.id, data: forServer(g, photos) });
   for (const l of s.saved) m.set(key('look', l.id), { kind: 'look', id: l.id, data: l });
   for (const p of s.plan) m.set(key('plan', p.id), { kind: 'plan', id: p.id, data: p });
   m.set(key('profile', 'me'), { kind: 'profile', id: 'me', data: s.profile });
@@ -175,16 +185,18 @@ interface Transport { call: <T>(path: string, body?: unknown) => Promise<T>; upl
 
 /** Pushes local edits since the last sync, pulls remote ones, and returns the merged state. Last write wins per record. */
 export async function syncState(state: State, meta: SyncMeta, t: Transport): Promise<{ state: State; meta: SyncMeta; pushed: number; pulled: number }> {
-  // 1. Move local photos to the server so other devices can see them.
+  // 1. Copy new local photos to the server so other devices can see them. This device keeps its own copy.
   let s = state;
+  const photos: Photos = { ...(meta.photos ?? {}) };
   for (const g of s.wardrobe) {
-    if (!g.sample && g.image && /^(data:|file:|content:|ph:)/.test(g.image)) {
-      const url = await t.upload(g.image);
-      s = { ...s, wardrobe: s.wardrobe.map((x) => (x.id === g.id ? { ...x, image: url } : x)) };
-    }
+    if (g.sample || !g.image || !LOCAL.test(g.image)) continue;
+    const fp = fingerprint(g.image);
+    if (photos[g.id]?.src === fp) continue;
+    try { photos[g.id] = { src: fp, url: await t.upload(g.image) }; } catch { /* stays local; retried next sync */ }
   }
+  for (const id of Object.keys(photos)) if (!s.wardrobe.some((g) => g.id === id)) delete photos[id];
   // 2. Diff against what the server last confirmed.
-  const recs = toRecords(s);
+  const recs = toRecords(s, photos);
   const now = Date.now();
   const changes: Change[] = [];
   for (const [k, r] of recs) { const j = JSON.stringify(r.data); if (meta.shadow[k] !== j) changes.push({ ...r, deleted: false, updatedAt: now }); }
@@ -198,6 +210,13 @@ export async function syncState(state: State, meta: SyncMeta, t: Transport): Pro
     const m = byKind[c.kind] as Map<string, unknown> | undefined;
     m?.set(c.id, c.deleted ? null : c.data);
   }
+  // A garment coming back with our own uploaded copy, or with no photo yet (upload pending), keeps the local photo on this device.
+  for (const [id, g] of byKind.garment) {
+    const mine = s.wardrobe.find((x) => x.id === id);
+    if (!g || !mine?.image || !LOCAL.test(mine.image)) continue;
+    const ours = photos[id] && photos[id].src === fingerprint(mine.image) && g.image === photos[id].url;
+    if (ours || !g.image) byKind.garment.set(id, { ...g, image: mine.image });
+  }
   s = {
     ...s,
     wardrobe: merge(s.wardrobe, byKind.garment),
@@ -207,6 +226,6 @@ export async function syncState(state: State, meta: SyncMeta, t: Transport): Pro
   };
   // 4. New shadow = what both sides now agree on.
   const shadow: Record<string, string> = {};
-  for (const [k, r] of toRecords(s)) shadow[k] = JSON.stringify(r.data);
-  return { state: s, meta: { cursor: res.cursor, shadow }, pushed: changes.length, pulled: res.changes.length };
+  for (const [k, r] of toRecords(s, photos)) shadow[k] = JSON.stringify(r.data);
+  return { state: s, meta: { cursor: res.cursor, shadow, photos }, pushed: changes.length, pulled: res.changes.length };
 }

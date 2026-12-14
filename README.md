@@ -175,6 +175,8 @@ Not run:
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
 
+**Photo sync fix, 2026-12-14:** phone photo uploads were refused (415) because React Native labels in-app photos `application/octet-stream`. The server now decides the type from the file's own bytes (JPEG, PNG or WebP; anything else is refused). Two follow-on problems were fixed with it. Sync used to replace the phone's photo with the server link, and that link said `127.0.0.1`, which a phone cannot open; now the device keeps its own photo, only the synced record carries the link, and without `POOSHA_PUBLIC_URL` the link uses the address the client called. If an upload fails, the photo stays local and is retried on the next sync. Checks: `npm test` 42 pass, including 2 sync tests with a stand-in server. Against the laptop API over Wi-Fi, a JPEG labelled octet-stream was stored and fetched back as `image/jpeg`, and a text file named `.jpg` was refused. Not run: a sync from the phone after the fix.
+
 **M7 Community: follow, feed, comments, restyle, weekly Top 100, privacy and moderation, 2026-12-14**
 
 - **Privacy:** nothing is shared by default. Profiles start private; followers need approval. A look is shared only when its owner posts it, as a snapshot of its pieces (name, category, colour and, optionally, their photos). The rest of the closet, the try-on avatar and renders are never sent. Sample pieces are left out. A public profile can post to everyone; a private one only to approved followers. Private profiles are found only by their exact handle.
