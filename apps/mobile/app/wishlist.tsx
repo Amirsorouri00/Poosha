@@ -57,7 +57,7 @@ export default function WishlistPage() {
             </> : w && fit ? <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Pic g={asGarment(w)} w={56} h={56} radius={8} />
                 <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', textAlign: 'left' }}>{w.name}</Text>
-                  <Text style={{ color: C.muted, fontSize: 12, textAlign: 'left' }}>{CATEGORIES[w.category]}{w.price ? ` · ${fa(w.price.toLocaleString('en'))} تومان (وارد شده توسط تو)` : ''}{w.sample ? ' · فروشگاه نمونه' : ''}</Text></View></View>
+                  <Text style={{ color: C.muted, fontSize: 12, textAlign: 'left' }}>{CATEGORIES[w.category]}{w.price ? ` · ${fa(w.price.toLocaleString('en'))} تومان ${w.note ? '' : '(وارد شده توسط تو)'}` : ''}{w.merchant ? ` · ${w.merchant}` : ''}{w.sample ? ' · فروشگاه نمونه' : ''}</Text>{w.note ? <Text style={{ color: C.muted, fontSize: 11, textAlign: 'left' }}>{w.note}</Text> : null}</View></View>
               {w.url && <Text onPress={() => Linking.openURL(w.url!)} style={{ textDecorationLine: 'underline', textAlign: 'left' }}>صفحه‌ی محصول</Text>}
               <Text style={{ textAlign: 'left' }}>{fit.looks.length ? `با ${fa(fit.pairs)} تکه از کمدت، ${fa(fit.looks.length)} استایل می‌سازد.` : 'با کمد فعلی‌ات استایل کاملی نمی‌سازد.'}</Text>
               {fit.similar.length > 0 && <Text style={{ color: C.warn, fontSize: 12.5, textAlign: 'left' }}>مشابهش را داری: {fit.similar.map((g) => g.name).join('، ')}</Text>}

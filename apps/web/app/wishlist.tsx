@@ -25,7 +25,7 @@ export function Wishlist({ s, up, byId }: { s: State; up: Up; byId: (id: string)
         : <p className="muted">هنوز خالی است. از «کشف» یا با «+ تکه» اضافه کن.</p>}
       {adding && <WishForm close={() => setAdding(false)} save={(x) => { up((st) => addWish(st, x), 'به آرزوها اضافه شد'); setAdding(false); }} />}
       {w && fit && <Sheet close={() => setOpen(null)}>
-        <div className="row"><div className="dthumb"><Pic g={wishG(w)} /></div><div className="grow"><b>{w.name}</b><br /><small className="muted">{CATEGORIES[w.category]}{w.price ? ` · ${fa(w.price.toLocaleString('en'))} تومان (وارد شده توسط تو)` : ''}{w.sample ? ' · فروشگاه نمونه' : ''}</small></div></div>
+        <div className="row"><div className="dthumb"><Pic g={wishG(w)} /></div><div className="grow"><b>{w.name}</b><br /><small className="muted">{CATEGORIES[w.category]}{w.price ? ` · ${fa(w.price.toLocaleString('en'))} تومان ${w.note ? '' : '(وارد شده توسط تو)'}` : ''}{w.merchant ? ` · ${w.merchant}` : ''}{w.note && <><br />{w.note}</>}{w.sample ? ' · فروشگاه نمونه' : ''}</small></div></div>
         {w.url && <a className="ulink small" href={w.url} target="_blank" rel="noreferrer noopener">صفحه‌ی محصول</a>}
         <p className="small" style={{ marginTop: 10 }}>{fit.looks.length ? `با ${fa(fit.pairs)} تکه از کمدت، ${fa(fit.looks.length)} استایل می‌سازد.` : 'با کمد فعلی‌ات استایل کاملی نمی‌سازد.'}</p>
         {fit.similar.length > 0 && <p className="warn small">مشابهش را داری: {fit.similar.map((g) => g.name).join('، ')}</p>}

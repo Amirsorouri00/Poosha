@@ -5,6 +5,7 @@ import {
   type Garment, type Look, type PlanEntry, type Profile, type State, type StyleRequest, type StyleResult,
 } from '@poosha/core';
 import type { Card, LookSnap, Post, ProfileView } from '@poosha/core/social';
+import type { Brand, ShopProduct } from '@poosha/core/shop';
 
 export interface User { id: string; email: string | null; phone: string | null; name: string }
 export interface Session { access: string; refresh: string; expiresIn: number; user: User }
@@ -121,6 +122,13 @@ export function createClient(baseUrl: string, kv: KV) {
       clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
     },
     sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
+    /** Shops and brands collected where robots.txt allows; prices as listed on the collection date. */
+    shops: {
+      list: () => call<{ shops: { id: string; label: string; collectedAt: string; source: string; count: number }[] }>('/shops', undefined, {}, false),
+      brands: (shop?: string) => call<{ brands: (Brand & { categories: Record<string, number> })[] }>('/shops/brands' + (shop ? '?shop=' + shop : ''), undefined, {}, false),
+      products: (f: { shop?: string; brand?: string; category?: string; style?: string; q?: string; limit?: number; offset?: number } = {}) =>
+        call<{ total: number; products: ShopProduct[] }>('/shops/products?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])), undefined, {}, false),
+    },
     /** Community. Nothing is shared until the user posts a look; profiles start private. */
     social: {
       me: () => call<Card & { bio: string; requests: number; moderator: boolean }>('/social/me'),

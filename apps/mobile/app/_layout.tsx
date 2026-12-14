@@ -28,6 +28,7 @@ export default function Root() {
           <Stack.Screen name="collection" />
           <Stack.Screen name="wishlist" />
           <Stack.Screen name="community" />
+          <Stack.Screen name="shops" />
           <Stack.Screen name="u" />
           <Stack.Screen name="post" />
           <Stack.Screen name="share" />

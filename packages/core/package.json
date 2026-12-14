@@ -21,6 +21,7 @@
     "./wish": "./src/wish.ts",
     "./notify": "./src/notify.ts",
     "./avatar": "./src/avatar.ts",
-    "./social": "./src/social.ts"
+    "./social": "./src/social.ts",
+    "./shop": "./src/shop.ts"
   }
 }
