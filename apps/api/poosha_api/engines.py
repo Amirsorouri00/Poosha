@@ -18,7 +18,7 @@ env = C.env
 
 # Reading (garment type, colour, name): OpenAI-compatible chat endpoints.
 READERS = {
-    "qwen": {"label": "Qwen", "url": C.LLM_URL, "key": C.LLM_KEY, "model": C.VISION_MODEL, "hosted": env("LLM_HOSTED") == "1"},
+    "qwen": {"label": "Qwen (لپ‌تاپ)", "url": C.LLM_URL, "key": C.LLM_KEY, "model": C.VISION_MODEL, "hosted": env("LLM_HOSTED") == "1"},
     "gpt": {"label": "GPT", "url": env("OPENAI_URL", "https://api.openai.com/v1"), "key": env("OPENAI_KEY"), "model": env("OPENAI_VISION_MODEL", "gpt-4.1-mini"), "hosted": True},
     "claude": {"label": "Claude", "url": env("ANTHROPIC_URL", "https://api.anthropic.com/v1"), "key": env("ANTHROPIC_KEY"), "model": env("ANTHROPIC_MODEL", "claude-sonnet-5-5"), "hosted": True},
 }
@@ -70,13 +70,15 @@ async def _vision(body: "EngineBody", prompt: str) -> dict:
     if not r or not _reader_ready(r):
         raise HTTPException(404, "این موتور روی سرور فعال نیست")
     _check(body, r["hosted"])
-    payload = {"model": r["model"], "max_tokens": 400, "messages": [{"role": "user", "content": [
+    payload = {"model": r["model"], "max_tokens": 600, "temperature": 0.1, "messages": [{"role": "user", "content": [
         {"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": body.image}}]}]}
+    if not r["hosted"]:
+        payload["response_format"] = {"type": "json_object"}  # local Ollama: force JSON
     headers = {"Authorization": f"Bearer {r['key']}"} if r["key"] else {}
     if body.engine == "claude":
         headers = {"x-api-key": r["key"], "anthropic-version": "2023-06-01", **headers}
     try:
-        async with httpx.AsyncClient(timeout=90) as client:
+        async with httpx.AsyncClient(timeout=180) as client:
             res = await client.post(f"{r['url']}/chat/completions", json=payload, headers=headers)
             res.raise_for_status()
             text = res.json()["choices"][0]["message"]["content"]

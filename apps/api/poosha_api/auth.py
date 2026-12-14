@@ -2,7 +2,7 @@ import hashlib, hmac, re, secrets, smtplib, time
 from email.message import EmailMessage
 
 import httpx, jwt
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import Request, APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -63,7 +63,7 @@ class OtpRequest(BaseModel):
 
 
 @router.post("/otp/request")
-def otp_request(body: OtpRequest):
+def otp_request(body: OtpRequest, request: Request):
     kind, target = normalize(body.target)
     code = f"{secrets.randbelow(10**6):06d}"
     with Session() as s:
@@ -73,7 +73,9 @@ def otp_request(body: OtpRequest):
         s.add(Otp(target=target, code_hash=h(target + code), expires=now() + OTP_TTL))
         s.commit()
     deliver(kind, target, code)
-    return {"sent": True, "kind": kind, **({"devCode": code} if C.DEV else {})}
+    # Dev code in the response only for this computer itself; phones on the Wi-Fi read it from the server log.
+    local = request.client is not None and request.client.host in ("127.0.0.1", "::1", "testclient")
+    return {"sent": True, "kind": kind, **({"devCode": code} if C.DEV and local else {})}
 
 
 class OtpVerify(BaseModel):

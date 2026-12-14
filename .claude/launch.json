@@ -23,14 +23,36 @@
         "--app-dir",
         "apps/api",
         "--port",
-        "8000"
+        "8000",
+        "--host",
+        "0.0.0.0"
       ],
       "port": 8000,
       "env": {
         "POOSHA_DB_URL": "postgresql+psycopg://poosha:poosha@127.0.0.1:5432/poosha",
         "POOSHA_DEV": "1",
-        "POOSHA_MEDIA_DIR": "apps/api/media"
+        "POOSHA_MEDIA_DIR": "apps/api/media",
+        "POOSHA_STYLE_URL": "http://127.0.0.1:8090/v1",
+        "POOSHA_STYLE_MODEL": "default_model"
       }
+    },
+    {
+      "name": "tryon",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "exec \"$HOME/PooshaModels/catvton/.venv/bin/python\" -m uvicorn server:app --app-dir apps/tryon --host 127.0.0.1 --port 8100"
+      ],
+      "port": 8100
+    },
+    {
+      "name": "stylist",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd \"$HOME/PooshaModels\" && exec mlx-venv/bin/python -m mlx_lm server --model weights/qwen2.5-3b-4bit --adapter-path adapters/stylist-3b-v2 --host 127.0.0.1 --port 8090"
+      ],
+      "port": 8090
     }
   ]
 }

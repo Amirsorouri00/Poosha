@@ -14,14 +14,14 @@ COLORS = ["black", "white", "cream", "beige", "grey", "navy", "brown", "denim", 
 OCCS = ["daily", "work", "party", "gym", "cafe", "travel", "formal"]
 
 
-async def chat(model: str, messages: list, json_mode: bool = True, timeout: float = 120) -> str:
+async def chat(model: str, messages: list, json_mode: bool = True, timeout: float = 120, url: str | None = None) -> str:
     headers = {"Authorization": f"Bearer {C.LLM_KEY}"} if C.LLM_KEY else {}
     payload = {"model": model, "messages": messages, "temperature": 0.4}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            r = await client.post(f"{C.LLM_URL}/chat/completions", json=payload, headers=headers)
+            r = await client.post(f"{url or C.LLM_URL}/chat/completions", json=payload, headers=headers)
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"]
     except (httpx.HTTPError, KeyError, IndexError) as e:
@@ -36,7 +36,14 @@ async def status():
             names = {m.get("id") for m in r.json().get("data", [])}
     except Exception:
         names = set()
-    return {"text": C.LLM_MODEL in names, "vision": C.VISION_MODEL in names, "model": C.LLM_MODEL, "visionModel": C.VISION_MODEL}
+    text = C.LLM_MODEL in names
+    if C.STYLE_URL != C.LLM_URL:  # separate stylist server: ready if it answers
+        try:
+            async with httpx.AsyncClient(timeout=3) as client:
+                text = (await client.get(f"{C.STYLE_URL}/models")).status_code == 200
+        except Exception:
+            text = False
+    return {"text": text, "vision": C.VISION_MODEL in names, "model": C.STYLE_MODEL, "visionModel": C.VISION_MODEL}
 
 
 class Prompt(BaseModel):
@@ -51,8 +58,8 @@ class StyleBody(BaseModel):
 @router.post("/style")
 async def style(body: StyleBody, _: str = Depends(current_user)):
     # Clients validate every returned ID against the closet (parseModelLooks in @poosha/core).
-    text = await chat(C.LLM_MODEL, [{"role": "system", "content": body.prompt.system}, {"role": "user", "content": body.prompt.user}])
-    return {"text": text, "model": C.LLM_MODEL}
+    text = await chat(C.STYLE_MODEL, [{"role": "system", "content": body.prompt.system}, {"role": "user", "content": body.prompt.user}], url=C.STYLE_URL)
+    return {"text": text, "model": C.STYLE_MODEL}
 
 
 class TagBody(BaseModel):

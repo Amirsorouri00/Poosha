@@ -15,6 +15,7 @@ import { Discover } from './discover';
 import { Dock, FlatLay, Header, Today, type Tab } from './today';
 import { Trips } from './trips';
 import { AddToCollection, Collections } from './collections';
+import { AvatarSetup, TryOn } from './avatar';
 import type { User } from '@poosha/api-client';
 
 const KEY = 'poosha.v2';
@@ -76,7 +77,7 @@ export default function Poosha() {
       {tab === 'discover' && <Discover s={s} up={up} byId={byId} api={api} />}
       {tab === 'closet' && <Closet s={s} open={setView} onAdd={() => setAdding(true)} up={up} />}
       {tab === 'stylist' && <Stylist s={s} up={up} byId={byId} api={api} ai={ai} locks={locks} setLocks={setLocks} />}
-      {tab === 'lookbook' && <Looks s={s} up={up} byId={byId} go={setTab} />}
+      {tab === 'lookbook' && <Looks s={s} up={up} byId={byId} go={setTab} api={api} />}
       {tab === 'plan' && <Plan s={s} up={up} byId={byId} />}
 
 
@@ -223,7 +224,8 @@ function Stylist({ s, up, byId, api, ai, locks, setLocks }: { s: State; up: Up; 
 }
 
 // ---------- Looks ----------
-function Looks({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab) => void }) {
+function Looks({ s, up, byId, go, api }: { s: State; up: Up; byId: ById; go: (t: Tab) => void; api: string }) {
+  const [tryIds, setTryIds] = useState<string[] | null>(null);
   const [date, setDate] = useState(today());
   const [view, setView] = useState<'looks' | 'trips' | 'cols'>('looks');
   const [toCol, setToCol] = useState<string | null>(null);
@@ -237,9 +239,11 @@ function Looks({ s, up, byId, go }: { s: State; up: Up; byId: ById; go: (t: Tab)
         <input type="date" className="input" dir="ltr" style={{ width: 150, padding: 8 }} value={date} onChange={(e) => setDate(e.target.value)} />
         <button className="btn ghost" onClick={() => up((x) => planLook(x, date, l.ids, l.title), 'به تقویم اضافه شد')}>برنامه</button>
         <button className="btn ghost" onClick={() => setToCol(l.id)}>مجموعه</button>
+        <button className="btn ghost" onClick={() => setTryIds(l.ids)}>پرو</button>
         <button className="btn danger" onClick={() => up((x) => unsaveLook(x, l.id))}>حذف</button>
       </>} />) : <div className="empty"><p>هنوز استایلی ذخیره نکرده‌ای.</p><button className="btn" onClick={() => go('stylist')}>بپرس از استایلیست</button></div>}
       {toCol && <AddToCollection s={s} up={up} entry={{ kind: 'look', id: toCol }} close={() => setToCol(null)} />}
+      {tryIds && <TryOn api={api} ids={tryIds} byId={byId} close={() => setTryIds(null)} />}
       </>}
     </>
   );
@@ -322,6 +326,7 @@ function Profile({ s, up, close, api, setApi, ai, account }: { s: State; up: Up;
         <label className="field"><span>آدرس سرور پوشا</span><input className="input" dir="ltr" value={url} placeholder="http://127.0.0.1:8000" onChange={(e) => setUrl(e.target.value)} /></label>
         <button className="btn ghost" onClick={() => setApi(url.trim())}>ذخیره و بررسی</button>
       </div>
+      <AvatarSetup api={api} />
       <h2>یادآورها</h2>
       <p className="muted small">یادآور استایل روزانه و شب قبل از سفر در اپ گوشی است و روی خود گوشی زمان‌بندی می‌شود. هشدار کاهش قیمت تا وصل شدن فید مجاز فروشگاه خاموش است.</p>
       <h2>داده‌ها</h2>

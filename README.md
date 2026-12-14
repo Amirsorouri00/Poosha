@@ -25,7 +25,7 @@ P1 source provenance: revision 13 ZIP SHA-256 `6950cb6d6e5d467626fc16eca76a85156
 
 ## Monorepo (P5 workspace)
 
-The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover and the wishlist are done; shopping search and price alerts wait for authorised retailer feeds.
+The full Alta-parity plan and milestones are in [PLAN.md](PLAN.md). **M0 foundation, M1 design (v2, approved), the v3 style and all M2 slices (on-device intake, product-link import, closet video scan, receipt import, on-device Prettify, AI engine picker) are done.** **M3 is done** (weather, like/dislike, chat stylist, real-model check with Qwen 2.5 7B). **M4 is done** (Persian calendar, trips, collections). M5 in progress: Discover and the wishlist are done; shopping search and price alerts wait for authorised retailer feeds. M6 laptop AI (fine-tuned stylist, photo reading, try-on) runs on the MacBook; the phone link is next. M8 reminders are built.
 
 ```
 packages/core        shared domain model, Persian rules stylist, LLM prompt + ID validation,
@@ -174,6 +174,35 @@ Not run:
 
 - Real receipt photos.
 - The phone receipt screen on a device. The user later confirmed pasting a receipt works on their iPhone.
+
+**M6 Laptop AI: stylist, photo reading and try-on on the owner's MacBook, 2026-12-14**
+
+Everything runs on one Apple M5 laptop with 16 GB of memory. No photo leaves it. Model weights live outside the repo (`~/PooshaModels`); the code and the `.claude/launch.json` entries `api`, `stylist` and `tryon` start each part.
+
+- **Stylist:** Qwen 2.5 3B (4-bit MLX), fine-tuned with LoRA on 2,000 synthetic Persian closets whose answers come from `styleRules` (`scripts/stylist-data.mjs`, `scripts/train-stylist.sh`). Served by `mlx_lm server` on port 8090; the API uses it through `POOSHA_STYLE_URL` and `POOSHA_STYLE_MODEL`. The rules stylist is still the fallback.
+- **Photo reading:** Qwen 2.5 VL 7B in Ollama (`POOSHA_VISION_MODEL`), used by `/ai/read` and `/ai/pieces`. Local engines are asked for JSON output.
+- **Try-on:** CatVTON in `apps/tryon` (port 8100, Mac GPU, fp16, safety checker on), reached through the API's `/tryon`, which needs sign-in. «پرو» on a saved look, after a full-body photo is added with consent in Profile. The photo and renders stay on the device.
+- **Phone access:** the dev sign-in key is now random and kept in `apps/api/.jwt-secret` (ignored by git), and the dev sign-in code is returned only to requests from the laptop itself.
+
+Licences: CatVTON is CC BY-NC-SA 4.0 and Qwen 2.5 3B is under the Qwen Research License. Both are for non-commercial testing only. Qwen 2.5 VL 7B and Qwen 2.5 7B are Apache-2.0. A product release needs the 7B stylist or a commercial licence, and a different try-on model.
+
+Quality checks run (fixtures and real local inference, not phones):
+
+| Task | Model | Result | Typical time |
+|---|---|---|---|
+| Stylist, 60 held-out synthetic closets | fine-tuned 3B | valid look in 55/55, 0.93 of looks filled, 0 invented IDs, honest no-match 5/5 | 6 s |
+| Same cases | Qwen 2.5 7B (Ollama) | 46/55, 0.68, 2 invented, 0/5 | 15 s |
+| Same cases | 3B before tuning | 19/55, 0.27, 5 invented, 0/5 | 5 s |
+| Real check: Persian work outfit, navy jacket and black shoes locked, no jeans | fine-tuned 3B | 5/5 runs valid, 0 invented; the first tuning run scored 0/5 | 8 s |
+| Read one garment, 8 product photos | Qwen 2.5 VL 7B | category 8/8, colour 7/8, name in English not Persian | 21 s |
+| List pieces in an outfit, 4 model photos | Qwen 2.5 VL 7B | 9 of 10 pieces found with the right colour, no extra pieces | 20 s |
+| Try-on at 576×768, 30 steps | CatVTON | colour, number print and side panels kept; old top shows at the collar; small text garbled | about 25 min |
+| Try-on at 384×512 | CatVTON | wrong colour, print mostly lost | 16–19 min |
+| Try-on at 768×1024 | CatVTON | first step had not finished after 13 min; stopped | over 6 h |
+
+The photos are the public CatVTON demo set, labelled by hand (`scripts/vision-eval.mjs`). The repo's sample tiles in `poosha-app/assets` are numbered placeholders, not garments. Times were measured with other apps open and the machine swapping. Try-on attention runs in chunks; without that, 768×1024 needed an 18 GB buffer.
+
+Not run: the phone using the laptop over Wi-Fi; the try-on from the app end to end; Persian names from the vision model (the prompt asks for them, but it answers in English); the 7B stylist on the real work-outfit case in this round.
 
 **M8 Reminders on the device, 2026-12-13**
 

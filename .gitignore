@@ -19,3 +19,4 @@ design/m1/project/
 apps/web/public/ocr/
 apps/web/public/ort/
 apps/web/public/models/
+apps/api/.jwt-secret

@@ -14,6 +14,7 @@ export default function Me() {
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
       <Screen>
         <View style={[st.row, { justifyContent: 'space-between' }]}><Text style={st.h1}>نمایه</Text><Text onPress={() => router.back()} style={{ fontSize: 22 }}>✕</Text></View>
+        <Btn title="آواتار برای پرو" onPress={() => router.push('/avatar')} />
         <ReminderSettings />
         <View style={st.card}>
           {user ? (

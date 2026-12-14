@@ -19,6 +19,7 @@
     "./collection": "./src/collection.ts",
     "./inspo": "./src/inspo.ts",
     "./wish": "./src/wish.ts",
-    "./notify": "./src/notify.ts"
+    "./notify": "./src/notify.ts",
+    "./avatar": "./src/avatar.ts"
   }
 }
