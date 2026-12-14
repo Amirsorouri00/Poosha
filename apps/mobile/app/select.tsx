@@ -1,6 +1,6 @@
 // One photo with several clothes: the user drags a box around each piece they want. Each box is cropped on this phone
 // and goes to review, where it is cut out, can be completed where another piece hid it, and is read for type and colour.
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Alert, Image, PanResponder, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -37,12 +37,15 @@ export default function Select() {
   const dw = photo ? photo.w * fit : 0, dh = photo ? photo.h * fit : 0, ox = (view.w - dw) / 2, oy = (view.h - dh) / 2;
   const frac = (x: number, y: number) => ({ x: Math.min(1, Math.max(0, (x - ox) / dw)), y: Math.min(1, Math.max(0, (y - oy) / dh)) });
   const start = useRef({ x: 0, y: 0 });
+  // Touches in window coordinates minus the frame's own window position: locationX is relative to whatever view was hit.
+  const frame = useRef<ComponentRef<typeof View>>(null), origin = useRef({ x: 0, y: 0 });
+  const at = (e: { nativeEvent: { pageX: number; pageY: number } }) => frac(e.nativeEvent.pageX - origin.current.x, e.nativeEvent.pageY - origin.current.y);
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: (e) => { start.current = frac(e.nativeEvent.locationX, e.nativeEvent.locationY); setDraft({ ...start.current, w: 0, h: 0 }); },
-    onPanResponderMove: (e) => { const p = frac(e.nativeEvent.locationX, e.nativeEvent.locationY); const s0 = start.current; setDraft({ x: Math.min(s0.x, p.x), y: Math.min(s0.y, p.y), w: Math.abs(p.x - s0.x), h: Math.abs(p.y - s0.y) }); },
+    onPanResponderGrant: (e) => { start.current = at(e); setDraft({ ...start.current, w: 0, h: 0 }); },
+    onPanResponderMove: (e) => { const p = at(e); const s0 = start.current; setDraft({ x: Math.min(s0.x, p.x), y: Math.min(s0.y, p.y), w: Math.abs(p.x - s0.x), h: Math.abs(p.y - s0.y) }); },
     onPanResponderRelease: () => { setDraft((d) => { if (d && d.w > 0.05 && d.h > 0.05) setBoxes((b) => [...b, d].slice(0, 6)); return null; }); },
   });
   const go = async () => {
@@ -72,7 +75,7 @@ export default function Select() {
         <Pill kind="outline" title="دوربین" onPress={() => choose(true)} />
       </View> : <>
         <Text style={{ textAlign: 'left', color: C.muted, paddingHorizontal: 16, paddingVertical: 6, fontSize: 12.5 }}>دور هر لباس انگشتت را بکش (تا ۶ کادر). برای حذف، روی شماره‌ی پایین بزن.</Text>
-        <View style={{ flex: 1, marginHorizontal: 12 }} onLayout={(e: LayoutChangeEvent) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} {...pan.panHandlers}>
+        <View ref={frame} style={{ flex: 1, marginHorizontal: 12, direction: 'ltr' }} onLayout={(e: LayoutChangeEvent) => { setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }); frame.current?.measureInWindow((x, y) => { origin.current = { x, y }; }); }} {...pan.panHandlers}>
           {/* Drawn only once the frame is measured: iOS decodes at the first size it is given, and a 1-pixel first frame stays blurry. */}
           {view.w > 10 && <Image key={`${Math.round(dw)}x${Math.round(dh)}`} pointerEvents="none" resizeMode="stretch" source={{ uri: photo.uri }} style={{ position: 'absolute', left: ox, top: oy, width: dw, height: dh }} />}
           {boxes.map((b, i) => rect(b, i))}
