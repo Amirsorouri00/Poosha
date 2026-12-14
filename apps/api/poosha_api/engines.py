@@ -3,7 +3,8 @@
 Keys stay server-side (env vars), are never returned, and clients must send consent=true before a photo leaves for a
 hosted provider. Reading engines all speak the OpenAI chat format, so any of them can also point at a LiteLLM proxy.
 """
-import base64, json, re
+import asyncio, base64, json, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,10 +25,31 @@ READERS = {
 }
 # Cleanup (a clean catalogue photo). fal.ai runs GPU models; OpenAI edits images. Claude cannot make images.
 FAL_KEY = env("FAL_KEY")
+
+
+def _lift_tool() -> str | None:
+    """Apple's on-device subject-lift model (macOS 14+), compiled once from tools/lift.swift. Nothing leaves the machine."""
+    if sys.platform != "darwin" or env("MAC_LIFT", "1") != "1":
+        return None
+    src = Path(__file__).resolve().parent.parent / "tools" / "lift.swift"
+    out = src.parent / ".bin" / "lift"
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        if not shutil.which("swiftc"):
+            return None
+        out.parent.mkdir(exist_ok=True)
+        try:
+            subprocess.run(["swiftc", "-O", str(src), "-o", str(out)], check=True, capture_output=True, timeout=300)
+        except (subprocess.SubprocessError, OSError):
+            return None
+    return str(out)
+
+
+LIFT = _lift_tool()
 CLEANERS = {
-    "gpu": {"label": "GPU (BiRefNet)", "ready": bool(FAL_KEY)},
-    "qwen-edit": {"label": "Qwen Image Edit", "ready": bool(FAL_KEY)},
-    "gpt-image": {"label": "GPT Image", "ready": bool(READERS["gpt"]["key"])},
+    "mac": {"label": "لپ‌تاپ (Apple)", "ready": bool(LIFT), "hosted": False},
+    "gpu": {"label": "GPU (BiRefNet)", "ready": bool(FAL_KEY), "hosted": True},
+    "qwen-edit": {"label": "Qwen Image Edit", "ready": bool(FAL_KEY), "hosted": True},
+    "gpt-image": {"label": "GPT Image", "ready": bool(READERS["gpt"]["key"]), "hosted": True},
 }
 CLEAN_PROMPT = ("Turn this into a clean e-commerce catalogue photo of the same single garment: front view, laid flat and "
                 "smoothed, even soft light, plain light grey background. Keep its exact colour, pattern, shape and details. "
@@ -44,7 +66,7 @@ def _reader_ready(r: dict) -> bool:
 def engines():
     return {
         "read": [{"id": k, "label": r["label"], "model": r["model"], "hosted": r["hosted"]} for k, r in READERS.items() if _reader_ready(r)],
-        "clean": [{"id": k, "label": c["label"], "hosted": True} for k, c in CLEANERS.items() if c["ready"]],
+        "clean": [{"id": k, "label": c["label"], "hosted": c["hosted"]} for k, c in CLEANERS.items() if c["ready"]],
     }
 
 
@@ -149,7 +171,9 @@ async def clean(body: EngineBody, _: str = Depends(current_user)):
     c = CLEANERS.get(body.engine)
     if not c or not c["ready"]:
         raise HTTPException(404, "این موتور روی سرور فعال نیست")
-    _check(body, True)
+    _check(body, c["hosted"])
+    if body.engine == "mac":
+        return await _lift(body.image)
     try:
         async with httpx.AsyncClient(timeout=180) as client:
             if body.engine == "gpt-image":
@@ -173,3 +197,22 @@ async def clean(body: EngineBody, _: str = Depends(current_user)):
         _fail(e)
     # The GPU engine returns a transparent cut-out; the edit engines return a finished catalogue photo.
     return {"image": image, "engine": body.engine, "cutout": body.engine == "gpu"}
+
+
+async def _lift(image: str) -> dict:
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = Path(d) / "in", Path(d) / "out.png"
+        src.write_bytes(base64.b64decode(image.split(",", 1)[1]))
+        proc = await asyncio.create_subprocess_exec(LIFT, str(src), str(dst), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            await asyncio.wait_for(proc.communicate(), 60)
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise HTTPException(503, "سرویس در دسترس نیست: زمان تمام شد")
+        if proc.returncode == 3:
+            raise HTTPException(422, "لباسی در عکس پیدا نشد")
+        if proc.returncode or not dst.exists():
+            raise HTTPException(503, "سرویس در دسترس نیست: برش عکس")
+        out = "data:image/png;base64," + base64.b64encode(dst.read_bytes()).decode()
+    # A transparent cut-out, like the GPU engine: clients run their own prettify step on it.
+    return {"image": out, "engine": "mac", "cutout": True}

@@ -20,3 +20,4 @@ apps/web/public/ocr/
 apps/web/public/ort/
 apps/web/public/models/
 apps/api/.jwt-secret
+apps/api/tools/.bin/

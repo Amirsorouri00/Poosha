@@ -43,7 +43,7 @@ export default function Review() {
   // Optional engines the Poosha server has keys for. The free on-device result stays unless the user runs one.
   // (The on-device ISNet model needs a custom app build; Expo Go cannot load it, so the phone offers server engines.)
   const [avail, setAvail] = useState<{ clean: Engine[]; read: Engine[] }>({ clean: [], read: [] });
-  const [choice, setChoice] = useState({ clean: 'classic', read: 'rules' });
+  const [choice, setChoice] = useState({ clean: 'mac', read: 'rules' });
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
