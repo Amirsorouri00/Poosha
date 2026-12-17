@@ -53,6 +53,28 @@
         "cd \"$HOME/PooshaModels\" && exec mlx-venv/bin/python -m mlx_lm server --model weights/qwen2.5-3b-4bit --adapter-path adapters/stylist-3b-v2 --host 127.0.0.1 --port 8090"
       ],
       "port": 8090
+    },
+    {
+      "name": "mobile-web",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "expo",
+        "start",
+        "--web",
+        "--port",
+        "8086"
+      ],
+      "cwd": "apps/mobile",
+      "port": 8086
+    },
+    {
+      "name": "agents",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "exec \"$HOME/PooshaModels/agents-venv/bin/python\" -I -m uvicorn server:app --app-dir apps/agents --host 127.0.0.1 --port 8110"
+      ],
+      "port": 8110
     }
   ]
 }

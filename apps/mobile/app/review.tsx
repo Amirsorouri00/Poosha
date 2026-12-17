@@ -26,6 +26,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Engine } from '@poosha/api-client';
 import { finishServerClean, pending, photoData, processPhoto, type Processed } from '../src/intake';
 import { client, useStore } from '../src/store';
+import { agentOutcome, runAgent } from '../src/agents';
 import { C, Chip, Icon, IconBtn, Pic, Pill } from '../src/ui';
 
 type Job = {
@@ -45,6 +46,7 @@ type Job = {
   filled?: { image: string; engine: string };
   filling?: boolean;
   fillNote?: string;
+  agent?: { callId: string; said: Partial<Garment>; ranOn: string }; // A3 attribute reader's answer, for the quality log
 };
 type Look = 'filled' | 'ai' | 'pretty' | 'cut' | 'photo';
 const LOOKS: [Look, string][] = [
@@ -131,6 +133,31 @@ export default function Review() {
               ...Object.fromEntries(Object.entries(j.seed ?? {}).filter(([, v]) => v !== undefined)),
             },
           });
+          // A3 attribute reader (phone model in a development build, else the laptop). The user's own seed or a learned
+          // category wins; A3 fills what is still a guess and its answer is logged against what the user saves.
+          if (!j.seed?.category) {
+            try {
+              const img = out.cutout ?? (await photoData(j.uri));
+              type A3 = Record<'category' | 'color' | 'season' | 'style', { value: string; p: number }>;
+              const r = await runAgent<A3>('a3-attributes', { image: img });
+              if (r.ranOn !== 'rules') {
+                const o = r.output;
+                const fields: Partial<Garment> =
+                  o.category.value === 'not_clothing' || o.category.p < 0.6 ? {} : o.category.value === 'jewelry' ? { category: 'accessory', detail: 'jewelry' } : { category: o.category.value as Garment['category'] };
+                if (o.color.p >= 0.45) fields.color = o.color.value;
+                if (o.season.p >= 0.6) fields.season = (o.season.value === 'summer' || o.season.value === 'winter' ? o.season.value : 'all') as Season;
+                patch(j.id, (x) => ({
+                  open: x.open || (!fields.category && !learned),
+                  agent: { callId: r.callId, said: { ...fields }, ranOn: r.ranOn },
+                  draft: x.confirmed ? x.draft : { ...x.draft, ...(learned ? { color: fields.color ?? x.draft.color } : fields), name: draftName((learned ?? fields.category ?? x.draft.category)!, fields.color ?? x.draft.color!) },
+                  readBy: x.readBy ?? `A3 (${r.ranOn === 'phone' ? 'روی گوشی' : 'لپ‌تاپ'}، ${fa(Math.round(r.confidence * 100))}٪)`,
+                  aiError: o.category.value === 'not_clothing' ? 'به نظر لباس نیست؛ دسته را خودت انتخاب کن.' : x.aiError,
+                }));
+              }
+            } catch {
+              // laptop away and no phone model: the on-device rules result stays
+            }
+          }
         } catch {
           patch(j.id, { status: 'error' });
         }
@@ -227,6 +254,13 @@ export default function Review() {
   const ready = jobs.filter((j) => j.status === 'ready');
   const done = jobs.filter((j) => j.status === 'ready' || j.status === 'error').length;
   const save = () => {
+    for (const j of ready)
+      if (j.agent) {
+        const now = { category: j.draft.category, color: j.draft.color, season: j.draft.season, detail: j.draft.detail };
+        const said = { ...now, ...j.agent.said };
+        const edited = Object.keys(j.agent.said).some((k) => JSON.stringify(said[k as keyof typeof said]) !== JSON.stringify(now[k as keyof typeof now]));
+        void agentOutcome(j.agent.callId, 'a3-attributes', edited ? 'edited' : 'kept', j.agent.said, now);
+      }
     up((s) =>
       ready.reduce(
         (st, j) =>

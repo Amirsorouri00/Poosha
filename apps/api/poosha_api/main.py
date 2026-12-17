@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, auth, config as C, engines, importer, shops, social, storage, sync, tryon
+from . import agents, ai, auth, config as C, engines, importer, shops, social, storage, sync, tryon
 from .db import Media, Session, init, new_id
 
 init()
@@ -21,6 +21,7 @@ app.include_router(tryon.router)
 app.include_router(social.router)
 app.include_router(shops.router)
 app.include_router(importer.router)
+app.include_router(agents.router)
 
 if not C.env("S3_ENDPOINT"):
     os.makedirs(C.MEDIA_DIR, exist_ok=True)

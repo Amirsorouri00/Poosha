@@ -23,6 +23,7 @@
     "./notify": "./src/notify.ts",
     "./avatar": "./src/avatar.ts",
     "./social": "./src/social.ts",
-    "./shop": "./src/shop.ts"
+    "./shop": "./src/shop.ts",
+    "./agents": "./src/agents.ts"
   }
 }

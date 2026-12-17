@@ -22,3 +22,7 @@ apps/web/public/models/
 apps/api/.jwt-secret
 apps/api/tools/.bin/
 apps/api/catalog/
+
+# Generated native projects (npx expo prebuild); app.json is the source
+apps/mobile/ios/
+apps/mobile/android/

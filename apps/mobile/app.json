@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "برای ضبط ویدیوی اسکن کمد",
         "NSCameraUsageDescription": "برای عکس گرفتن از لباس‌ها",
-        "NSPhotoLibraryUsageDescription": "برای انتخاب عکس لباس‌ها"
+        "NSPhotoLibraryUsageDescription": "برای انتخاب عکس لباس‌ها",
+        "NSLocalNetworkUsageDescription": "برای وصل شدن به سرویس هوش مصنوعی پوشا روی لپ‌تاپ در همین شبکه"
       }
     },
     "android": {
@@ -30,13 +31,28 @@
       "expo-image",
       [
         "expo-media-library",
-        { "granularPermissions": ["photo"], "photosPermission": "Choose the photos you want to add to your closet." }
+        {
+          "granularPermissions": [
+            "photo"
+          ],
+          "photosPermission": "Choose the photos you want to add to your closet."
+        }
       ],
       [
         "expo-localization",
         {
           "supportsRTL": true,
           "forcesRTL": false
+        }
+      ],
+      "react-native-blob-util",
+      "@kesha-antonov/react-native-background-downloader",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.0"
+          }
         }
       ]
     ],

@@ -13,10 +13,13 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider } from '../src/store';
 import { ReminderSync } from '../src/reminders';
 import { C } from '../src/ui';
+import { initPhoneAgents } from '../src/onDevice';
 
 I18nManager.allowRTL(true);
 I18nManager.forceRTL(false);
 if (Platform.OS !== 'web') I18nManager.swapLeftAndRightInRTL(false);
+// On-device agents (development build only): cached models load now, newer ones download from the laptop in the background.
+setTimeout(() => void initPhoneAgents(), 1500);
 
 export default function Root() {
   const [loaded, error] = useFonts({
@@ -62,6 +65,7 @@ export default function Root() {
               <Stack.Screen name="post" />
               <Stack.Screen name="share" />
               <Stack.Screen name="moderation" />
+              <Stack.Screen name="agents" />
               <Stack.Screen
                 name="avatar"
                 options={{ presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }}

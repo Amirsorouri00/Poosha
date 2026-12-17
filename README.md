@@ -2,6 +2,29 @@
 
 Persian-first, right-to-left digital wardrobe and personal stylist. Alta is the benchmark for interaction, feature coverage, and visual quality. Use Poosha branding and independently made or licensed assets. The current Expo app is in `apps/mobile/` with FastAPI in `apps/api/`. The standalone browser baseline remains in `poosha-app/`. See [AGENTS.md](AGENTS.md) for verification rules.
 
+## P5 · M6 · Expert agents trained on the laptop, wired into the app · 2026-12-18
+
+Small expert agents now answer narrow jobs: each takes an input and returns an answer, a confidence and where it ran. The
+app tries the phone first (development build), then the laptop, then the old rules. The plan is in
+[docs/agent-experts-plan.md](docs/agent-experts-plan.md) and how to test each agent is in [docs/agent-testing.md](docs/agent-testing.md).
+Open **Profile → عامل‌ها (Agents)** to try each agent and mark answers right or wrong; photo intake now uses A3.
+
+| Agent | Test result (laptop) | Runs on |
+|---|---|---|
+| A3 attribute reader v0.2 (EfficientNet-Lite0) | Product photos: category 97.2%, type 89.2%, style 91.6%, season 74.1%, colour 73.9% (4,360). Polyvore photos: category 88.4% (3,200). 9 real flat-lay photos: category 6/9, colour 7/9 | phone (13.9 MB) or laptop, ~90 ms CPU |
+| B1 request router (e5-small, pruned) | Template test: intent 99.2%, slot F1 0.96. 30 hand-written requests: 26/30 | phone (59.8 MB, int8) or laptop |
+| B3 outfit harmony (2-layer transformer, 0.5M) | 29,538 Polyvore outfits: AUC 0.82 with photos, 0.74 from category and colour only | phone (1.8 MB, category and colour) or laptop |
+| B8 size advisor | Weak: AUC 0.58–0.67 on 19,254 RentTheRunway reviews; demo only | laptop |
+| B9 text check (e5-small, pruned) | 1,082 Pars-OFF posts: accuracy 88.0%, precision 84.5%, recall 74.9%; 0 of 22 friendly comments flagged | phone (58.1 MB, int8) or laptop |
+
+Every call and the user's verdict (kept, edited and how, deleted) go to the laptop's `agent_log` table with no photo or
+typed text; `scripts/agents/report.py` summarises quality per agent. Training data is research-licensed (Fashion
+Product Images, Polyvore, RentTheRunway, Pars-OFF) except MASSIVE (CC BY 4.0), so these models are for testing, not a
+release. Verified: training and test runs above on the MacBook (MPS), the phone model files run through the ExecuTorch
+runtime on the laptop with the same answers as the laptop models (A3 9/9, B1 4/4, B9 6/6, B3 4/4 examples), the web build's Agents
+screen calls the laptop and logs the verdict. Not verified: any run on a physical phone (the iOS build needs the Xcode
+iOS platform component), Android, and phone latency.
+
 ## P5 · M2–M8 · Expo interface revision · 2026-12-17
 
 The Expo app now opens with English navigation. Choose **Profile → فارسی** for Persian RTL. Some secondary workflows and stylist responses remain in Persian. The floating dock opens Home, Closet, Discover and Profile. Use the separate plus button for intake. Looks, collections and trips are accessible from Profile.

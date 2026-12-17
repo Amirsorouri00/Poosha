@@ -1,0 +1,102 @@
+// Runs expert agents on this phone, then the laptop, then rules (docs/agent-experts-plan.md), and keeps a quality log:
+// every call and what the user did with its answer. No photo is logged; the log goes to the laptop when it is reachable.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Device from 'expo-device';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import {
+  AGENTS, diff, fingerprint, ladder, safeOutput, tierOf,
+  type AgentId, type AgentLogCall, type AgentLogOutcome, type AgentResult, type Outcome, type Rung,
+} from '@poosha/core/agents';
+import { uid } from '@poosha/core';
+import { client } from './store';
+
+export const TIER = tierOf({ totalMemory: Device.totalMemory, os: Platform.OS, modelId: Device.modelId });
+const APP = String(Constants.expoConfig?.version ?? '');
+const QUEUE = 'poosha.agentlog', DEVICE = 'poosha.device';
+
+type PhoneRunner = (input: Record<string, unknown>) => Promise<{ output: unknown; confidence: number; model: string }>;
+const phone = new Map<AgentId, PhoneRunner>();
+/** On-device models register here once loaded (development build only; Expo Go has none, so the laptop answers). */
+export const registerPhone = (id: AgentId, run: PhoneRunner) => phone.set(id, run);
+export const phoneReady = (id: AgentId) => phone.has(id);
+
+let laptopUp: boolean | null = null, checked = 0;
+async function laptop(): Promise<boolean> {
+  if (laptopUp !== null && Date.now() - checked < 60_000) return laptopUp;
+  checked = Date.now();
+  try {
+    const r = await Promise.race([client.agents.list(), new Promise<never>((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]);
+    laptopUp = r.agents.some((a) => a.served);
+  } catch { laptopUp = false; }
+  return laptopUp;
+}
+
+let deviceId: string | null = null;
+async function device() {
+  if (deviceId) return deviceId;
+  deviceId = (await AsyncStorage.getItem(DEVICE)) ?? uid();
+  await AsyncStorage.setItem(DEVICE, deviceId);
+  return deviceId;
+}
+
+async function enqueue(e: AgentLogCall | AgentLogOutcome) {
+  const q = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
+  q.push(e);
+  await AsyncStorage.setItem(QUEUE, JSON.stringify(q.slice(-2000)));
+  if (q.length >= 20) void flushAgentLog();
+}
+
+/** Sends queued log events to the laptop. Safe to call often; keeps them if the laptop is away. */
+export async function flushAgentLog() {
+  const q = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
+  if (!q.length) return 0;
+  try {
+    for (let i = 0; i < q.length; i += 200) await client.agents.log(q.slice(i, i + 200));
+    await AsyncStorage.setItem(QUEUE, '[]');
+    return q.length;
+  } catch { return 0; }
+}
+
+export type Ran<T> = AgentResult<T> & { callId: string };
+
+/**
+ * Runs one agent. Tries each rung in order; a rung that fails, or answers below the agent's threshold, hands over to the
+ * next. `rules` is the always-available fallback (labelled as rules in the result).
+ */
+export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, rules?: () => T): Promise<Ran<T>> {
+  const spec = AGENTS[id];
+  const rungs = ladder(id, TIER, { phone: phoneReady(id), laptop: await laptop() });
+  const callId = uid();
+  let from: Rung | undefined, res: AgentResult<T> | null = null;
+  for (const rung of rungs) {
+    const t0 = Date.now();
+    try {
+      if (rung === 'phone') {
+        const r = await phone.get(id)!(input);
+        res = { output: r.output as T, confidence: r.confidence, model: r.model, ms: Date.now() - t0, ranOn: 'phone' };
+      } else if (rung === 'laptop') {
+        const r = await client.agents.run<T>(id, input);
+        res = { ...r, ms: Date.now() - t0 };
+      } else if (rules) {
+        res = { output: rules(), confidence: 0, model: 'rules', ms: Date.now() - t0, ranOn: 'rules' };
+      }
+    } catch { res = null; }
+    if (res && (rung === 'rules' || res.confidence >= spec.threshold)) break;
+    from = from ?? rung;
+    if (rung !== 'rules') res = res && res.confidence < spec.threshold ? res : null; // keep a low answer in case nothing better comes
+  }
+  if (!res) throw new Error('این کار الان انجام نمی‌شود');
+  if (from && from !== res.ranOn) res.fallbackFrom = from;
+  void enqueue({
+    kind: 'call', call_id: callId, device: await device(), agent: id, model: res.model, ran_on: res.ranOn, tier: TIER,
+    fallback_from: res.fallbackFrom ?? '', input_fp: fingerprint(input), output: safeOutput(res.output), confidence: res.confidence,
+    ms: res.ms, app: APP, ts: Date.now() / 1000,
+  });
+  return { ...res, callId };
+}
+
+/** Record what the user did with an agent's answer. For "edited", pass what the agent said and what the user kept. */
+export async function agentOutcome(callId: string, agent: AgentId, outcome: Outcome, said?: Record<string, unknown>, now?: Record<string, unknown>) {
+  await enqueue({ kind: 'outcome', call_id: callId, device: await device(), agent, outcome, edit: said && now ? diff(said, now) : {}, ts: Date.now() / 1000 });
+}

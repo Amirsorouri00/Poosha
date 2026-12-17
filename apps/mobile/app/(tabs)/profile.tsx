@@ -283,6 +283,7 @@ export default function Profile() {
           <Text onPress={() => router.push('/plan')}>{t('Calendar', 'تقویم')}</Text>
           <Text onPress={() => router.push('/me')}>{user ? t('Settings', 'تنظیمات') : t('Sign in', 'ورود')}</Text>
           <Text onPress={toggle}>{t('فارسی', 'English')}</Text>
+          <Text onPress={() => router.push('/agents')}>{t('Agents', 'عامل‌ها')}</Text>
         </View>
       </ScrollView>
       <Modal visible={editing} animationType="slide" transparent onRequestClose={() => edit(false)}>
