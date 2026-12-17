@@ -1,3 +1,5 @@
+import { Modal } from 'react-native';
+import { Grip, useFrame, Search } from '../src/frame';
 // Processing queue + review: photos are cleaned on this phone one by one; the user checks each before saving.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
@@ -5,7 +7,6 @@ import { Text } from '../src/type';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  INVENTORY,
   inventoryKind,
   inventoryKinds,
   inventoryFields,
@@ -86,6 +87,9 @@ export default function Review() {
       if (!d.name || d.name === draftName(d.category!, d.color!)) next.name = draftName(next.category!, next.color!);
       return { draft: next, confirmed: !!fields.category || x.confirmed };
     });
+  const { dir, kind, t } = useFrame(),
+    [sheet, show] = useState<{ job: Job; brand: boolean }>(),
+    [query, setQuery] = useState('');
   const brands = Array.from(new Set(s.wardrobe.map((g) => g.brand).filter((b): b is string => !!b)));
   const [seeds] = useState(() => pending.seeds);
   const [multi] = useState(() => !!pending.multi);
@@ -117,7 +121,7 @@ export default function Review() {
             learned: !!learned,
             open: jobs.length === 1 || (!learned && !j.seed?.category && (!a.ok || a.categoryConfidence < 0.6)),
             out,
-            look: out.pretty && a.confidence >= 0.5 ? 'pretty' : out.cutout ? 'cut' : 'photo',
+            look: out.cutout && a.confidence >= 0.45 ? 'cut' : 'photo',
             draft: {
               name: draftName(category, j.seed?.color ?? a.color),
               category,
@@ -252,24 +256,30 @@ export default function Review() {
     router.dismissTo('/closet');
   };
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: 'white', direction: dir }}>
       <View
         style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8 }}
       >
         <IconBtn n="close" label="بستن" onPress={() => router.back()} />
-        <Text style={{ fontWeight: '600' }}>لباس‌های جدید</Text>
+        <Text style={{ fontWeight: '600' }}>{t('New items', 'لباس‌های جدید')}</Text>
         <View style={{ width: 40 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
         <Text style={{ fontSize: 22, fontWeight: '700', textAlign: 'left' }}>
           {done < jobs.length
-            ? `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}`
-            : `${fa(ready.length)} لباس آماده است`}
+            ? t('Preparing ' + done + ' of ' + jobs.length, `در حال آماده‌سازی ${fa(done)} از ${fa(jobs.length)}`)
+            : t(
+                ready.length === 1 ? '1 item ready' : ready.length + ' items ready',
+                `${fa(ready.length)} لباس آماده است`,
+              )}
         </Text>
         <Text style={{ color: C.muted, fontSize: 13.5, marginTop: 2, textAlign: 'left' }}>
           {seeds?.length
             ? 'اطلاعات واردشده را پیش از ذخیره بررسی کن.'
-            : 'دسته و رنگ را بررسی کن. با انتخاب دسته، پوشا از شکل لباس روی همین دستگاه یاد می‌گیرد.'}
+            : t(
+                'Check the category and color. Poosha learns from your category choices on this device.',
+                'دسته و رنگ را بررسی کن. با انتخاب دسته، پوشا از شکل لباس روی همین دستگاه یاد می‌گیرد.',
+              )}
         </Text>
         <View style={{ height: 3, backgroundColor: C.soft, borderRadius: 2, marginVertical: 10, overflow: 'hidden' }}>
           <View style={{ height: 3, width: `${(done / Math.max(1, jobs.length)) * 100}%`, backgroundColor: C.ink }} />
@@ -386,8 +396,8 @@ export default function Review() {
                         style={{ fontWeight: '600', fontSize: 14.5, textAlign: 'right', padding: 0 }}
                       />
                       <Text style={{ fontSize: 12, color: C.muted, textAlign: 'left' }}>
-                        {INVENTORY[inventoryKind({ category: j.draft.category!, detail: j.draft.detail })]} ·{' '}
-                        {colorLabel(j.draft.color!)} · {SEASONS[j.draft.season!]}
+                        {kind(inventoryKind({ category: j.draft.category!, detail: j.draft.detail }))} ·{' '}
+                        {t(j.draft.color!, colorLabel(j.draft.color!))} · {t(j.draft.season!, SEASONS[j.draft.season!])}
                       </Text>
                       {j.learned && !j.confirmed && !j.readBy && (
                         <Text style={{ color: C.accent }}>پیشنهاد از انتخاب‌های قبلی تو</Text>
@@ -444,34 +454,19 @@ export default function Review() {
                 <View style={{ gap: 8, marginTop: 10 }}>
                   <Pic g={{ image: imageOf(j) }} w="100%" h={166} radius={14} bg={C.bg} />
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>
-                    <TextInput
-                      placeholder="برند (اختیاری)"
-                      value={j.draft.brand ?? ''}
-                      onChangeText={(brand) => patch(j.id, { draft: { ...j.draft, brand } })}
-                      style={{
-                        width: '100%',
-                        padding: 12,
-                        borderRadius: 12,
-                        backgroundColor: C.soft,
-                        textAlign: 'right',
+                    <Pill
+                      kind="outline"
+                      title={j.draft.brand || t('Select brand', 'انتخاب برند')}
+                      onPress={() => {
+                        setQuery('');
+                        show({ job: j, brand: true });
                       }}
                     />
-                    <Chip label="بدون برند" onPress={() => change(j, { brand: '' })} />
-                    {brands
-                      .filter((b) => b.toLowerCase().includes((j.draft.brand ?? '').toLowerCase()))
-                      .slice(0, 5)
-                      .map((b) => (
-                        <Chip key={b} label={b} onPress={() => change(j, { brand: b })} />
-                      ))}
-                    <Text style={{ width: '100%', color: C.muted }}>دسته لباس</Text>
-                    {inventoryKinds.map((c) => (
-                      <Chip
-                        key={c}
-                        label={INVENTORY[c]}
-                        on={inventoryKind({ category: j.draft.category!, detail: j.draft.detail }) === c}
-                        onPress={() => change(j, inventoryFields(c))}
-                      />
-                    ))}
+                    <Pill
+                      kind="outline"
+                      title={kind(inventoryKind({ category: j.draft.category!, detail: j.draft.detail }))}
+                      onPress={() => show({ job: j, brand: false })}
+                    />
                   </View>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                     {Object.entries(COLORS).map(([k, c]) => (
@@ -550,11 +545,116 @@ export default function Review() {
       </ScrollView>
       <View style={{ position: 'absolute', bottom: 30, left: 16, right: 16 }}>
         <Pill
-          title={done < jobs.length ? 'کمی صبر کن…' : `افزودن ${fa(ready.length)} لباس به کمد`}
+          title={done < jobs.length ? 'کمی صبر کن…' : t('Add to Closet', `افزودن ${fa(ready.length)} لباس به کمد`)}
           disabled={busy || jobs.some((j) => j.filling) || !ready.length || done < jobs.length}
           onPress={save}
         />
       </View>
+      <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => show(undefined)}>
+        {sheet && (
+          <View style={{ flex: 1, direction: dir, backgroundColor: '#0008', justifyContent: 'flex-end' }}>
+            <Pressable style={{ flex: 1 }} onPress={() => show(undefined)} />
+            <View
+              style={{
+                height: sheet.brand ? '91%' : '72%',
+                borderTopLeftRadius: 40,
+                borderTopRightRadius: 40,
+                paddingHorizontal: 20,
+                backgroundColor: '#141414',
+              }}
+            >
+              <Grip />
+              {sheet.brand ? (
+                <View style={{ flexDirection: 'row', marginVertical: 14 }}>
+                  <Search
+                    dark
+                    autoFocus
+                    style={{ backgroundColor: '#303030' }}
+                    placeholder={t('Search brands', 'جستجوی برند')}
+                    value={query}
+                    onChangeText={setQuery}
+                    onSubmitEditing={() => {
+                      change(sheet.job, { brand: query.trim() });
+                      show(undefined);
+                    }}
+                  />
+                </View>
+              ) : (
+                <Text style={{ fontSize: 22, color: 'white', fontWeight: '600', marginVertical: 16 }}>
+                  {t('Select Category', 'انتخاب دسته')}
+                </Text>
+              )}
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                contentContainerStyle={{ paddingBottom: 42 }}
+              >
+                {sheet.brand
+                  ? [
+                      ...new Set([
+                        query.trim(),
+                        ...brands.filter((b) => b.toLowerCase().includes(query.trim().toLowerCase())),
+                      ]),
+                    ]
+                      .filter(Boolean)
+                      .concat('')
+                      .map((b) => (
+                        <Pressable
+                          key={b}
+                          style={{ height: 62, gap: 14, flexDirection: 'row', alignItems: 'center' }}
+                          onPress={() => {
+                            change(sheet.job, { brand: b });
+                            show(undefined);
+                          }}
+                        >
+                          {!!b && (
+                            <Text
+                              style={{
+                                padding: 11,
+                                textAlign: 'center',
+                                backgroundColor: 'white',
+                                width: 43,
+                                height: 43,
+                                borderRadius: 22,
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {b.slice(0, 1)}
+                            </Text>
+                          )}
+                          <Text style={{ color: b ? 'white' : '#aaa', fontSize: 16 }}>
+                            {b || t('No brand', 'بدون برند')}
+                          </Text>
+                        </Pressable>
+                      ))
+                  : inventoryKinds.map((k, i) => (
+                      <Pressable
+                        key={k}
+                        style={{
+                          height: 62,
+                          borderRadius: 7,
+                          backgroundColor:
+                            inventoryKind({ category: sheet.job.draft.category!, detail: sheet.job.draft.detail }) === k
+                              ? '#454545'
+                              : 'transparent',
+                          justifyContent: 'center',
+                          paddingHorizontal: 10,
+                        }}
+                        onPress={() => {
+                          change(sheet.job, inventoryFields(k));
+                          show(undefined);
+                        }}
+                      >
+                        <Text style={{ color: 'white', fontSize: 16 }}>
+                          {['👚', '👖', '👗', '🧥', '👟', '👜', '🕶', '💍', '🛍', '👔'][i]} {kind(k)}
+                        </Text>
+                      </Pressable>
+                    ))}
+              </ScrollView>
+            </View>
+          </View>
+        )}
+      </Modal>
     </SafeAreaView>
   );
 }

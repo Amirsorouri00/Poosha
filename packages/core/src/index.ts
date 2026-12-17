@@ -9,7 +9,7 @@ export interface Garment {
   id: string;
   name: string;
   category: Category;
-  detail?: 'jewelry' | 'other';
+  detail?: 'jewelry' | 'other' | 'suit';
   color: string; // key of COLORS
   occasions: Occasion[];
   season: Season;
@@ -84,13 +84,15 @@ export const CATEGORIES: Record<Category, string> = {
   top: 'بالاتنه', bottom: 'پایین‌تنه', dress: 'پیراهن بلند', layer: 'رویه', shoes: 'کفش', bag: 'کیف', accessory: 'اکسسوری',
 };
 // Keep finer inventory labels compatible with the seven slots used by the stylist.
-export const INVENTORY = { ...CATEGORIES, jewelry: 'زیورآلات', other: 'سایر' };
+export const INVENTORY = { ...CATEGORIES, jewelry: 'زیورآلات', other: 'سایر', suit: 'کت و شلوار' };
 export type InventoryKind = keyof typeof INVENTORY;
 export const inventoryKinds = Object.keys(INVENTORY) as InventoryKind[];
 export function inventoryKind(g: Pick<Garment, 'category' | 'detail'>): InventoryKind {
+  if (g.category === 'layer' && g.detail === 'suit') return 'suit';
   return g.category === 'accessory' && (g.detail === 'jewelry' || g.detail === 'other') ? g.detail : g.category;
 }
 export function inventoryFields(kind: InventoryKind): Pick<Garment, 'category' | 'detail'> {
+  if (kind === 'suit') return { category: 'layer', detail: 'suit' };
   return kind === 'jewelry' || kind === 'other'
     ? { category: 'accessory', detail: kind }
     : { category: kind, detail: undefined };

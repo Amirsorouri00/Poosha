@@ -10,6 +10,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="discover" options={{ title: 'کشف' }} />
       <Tabs.Screen name="stylist" options={{ title: 'استایلیست' }} />
       <Tabs.Screen name="closet" options={{ title: 'کمد' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
       <Tabs.Screen name="lookbook" options={{ title: 'دفتر من' }} />
     </Tabs>
   );

@@ -1,11 +1,12 @@
+import { Grip, Strip, Search, center, useFrame } from './frame';
 import { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, TextInput, View, Share, Platform } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, View, Share, Platform } from 'react-native';
 import { router } from 'expo-router';
-import { INVENTORY, inventoryKind, colorLabel, fa, type State } from '@poosha/core';
+import { INVENTORY, inventoryKind, colorLabel, type State } from '@poosha/core';
 import { asGarment } from '@poosha/core/wish';
 import { useStore } from './store';
 import { Text } from './type';
-import { C, Chip, Icon, IconBtn, Pic, Pill, st } from './ui';
+import { C, Icon, IconBtn, Pic, Pill, st } from './ui';
 
 export function confirmRemoval(title: string, remove: () => void) {
   if (Platform.OS === 'web') {
@@ -83,87 +84,162 @@ export function Picker({
   const [ids, set] = useState(selected),
     [wish, setWish] = useState(false),
     [q, setQ] = useState(''),
-    [cat, setCat] = useState(category ?? '');
+    [cat, setCat] = useState(category || 'all');
   const list = all.filter(
     (g) =>
       g.id.startsWith('wish:') === wish &&
-      (!cat || cat === inventoryKind(g)) &&
+      (cat === 'all' || cat === inventoryKind(g)) &&
       [g.brand, g.name, INVENTORY[inventoryKind(g)], colorLabel(g.color)]
         .join(' ')
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
   );
+
+  const [switching, switchTab] = useState(false),
+    { dir, t, kind } = useFrame(),
+    [fav, favorite] = useState(false);
+  const shown = list.filter((g) => !fav || g.favorite);
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#22131c77', direction: 'rtl' }}>
-        <Pressable onPress={onClose} style={{ flex: 1 }} accessibilityLabel="انصراف" />
+      <View style={{ flex: 1, direction: dir, justifyContent: 'flex-end', backgroundColor: '#0002' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Cancel" />
         <View
           style={{
-            height: '86%',
-            padding: 16,
-            paddingBottom: 32,
-            borderTopLeftRadius: 28,
-            borderTopRightRadius: 28,
-            gap: 12,
-            backgroundColor: C.bg,
+            height: '92%',
+            borderTopLeftRadius: 40,
+            borderTopRightRadius: 40,
+            backgroundColor: '#2d2d2f',
+            paddingTop: 2,
           }}
         >
-          <View style={st.row}>
-            <IconBtn n="close" label="بستن" onPress={onClose} />
-            <Text style={[st.h3, { flex: 1 }]}>انتخاب لباس</Text>
-            {!ownedOnly && (
-              <>
-                <Chip label="کمد" on={!wish} onPress={() => setWish(false)} />
-                <Chip label="آرزوها" on={wish} onPress={() => setWish(true)} />
-              </>
-            )}
+          <Grip />
+          <View style={[st.row, { paddingHorizontal: 20, paddingTop: 6 }]}>
+            <Search
+              dark
+              placeholder={
+                wish ? t('Search your wishlist…', 'جستجو در آرزوها') : t('Search your closet…', 'جستجو در کمد')
+              }
+              value={q}
+              onChangeText={setQ}
+            />
           </View>
-          <TextInput value={q} onChangeText={setQ} placeholder="نام، برند یا رنگ" style={st.input} />
-          <View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Chip label="همه" on={!cat} onPress={() => setCat('')} />
-              {Object.entries(INVENTORY).map(([k, l]) => (
-                <Chip key={k} label={l} on={k === cat} onPress={() => setCat(k)} />
-              ))}
-            </ScrollView>
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={st.wrap}>
-            {list.map((g) => (
+          <Strip
+            all
+            active={cat}
+            dark
+            onPick={setCat}
+            leading={
+              <IconBtn
+                n="sliders"
+                bg={fav ? C.sel : 'white'}
+                label={t('Favorites', 'محبوب‌ها')}
+                onPress={() => switchTab(!switching)}
+              />
+            }
+          />
+          {switching && (
+            <View style={[st.row, { marginHorizontal: 18, marginBottom: 12 }]}>
+              {!ownedOnly && (
+                <Pill
+                  kind="white"
+                  small
+                  title={wish ? t('Closet', 'کمد') : t('Wishlist', 'آرزوها')}
+                  onPress={() => {
+                    setWish(!wish);
+                    favorite(false);
+                    setCat('all');
+                    setQ('');
+                  }}
+                />
+              )}
+              <Pill
+                small
+                kind={fav ? 'black' : 'white'}
+                title={t('Favorites', 'محبوب‌ها')}
+                onPress={() => favorite(!fav)}
+              />
+            </View>
+          )}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={{ flexGrow: 0, maxHeight: '52%' }}
+            contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, gap: 2 }}
+          >
+            {shown.map((g) => (
               <Pressable
+                key={g.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: ids.includes(g.id) }}
-                key={g.id}
                 onPress={() => set(toggle(ids, g.id))}
-                style={{
-                  width: '31%',
-                  padding: 3,
-                  borderRadius: 14,
-                  backgroundColor: C.card,
-                  borderWidth: 2,
-                  borderColor: ids.includes(g.id) ? C.accent : 'transparent',
-                }}
+                style={{ width: '32.9%', backgroundColor: 'white', paddingBottom: 15 }}
               >
-                <Pic g={g} w="100%" h={99} radius={12} />
-                <Text style={st.cap} numberOfLines={1}>
+                <Pic g={g} w="100%" h={145} bg="white" />
+                <Text
+                  numberOfLines={1}
+                  style={{ fontWeight: '600', paddingHorizontal: 12, fontSize: 13, marginTop: 8 }}
+                >
+                  {g.brand || kind(inventoryKind(g))}
+                </Text>
+                <Text numberOfLines={1} style={{ color: '#888', fontSize: 12, paddingHorizontal: 12, marginTop: 5 }}>
                   {g.name}
                 </Text>
+                {ids.includes(g.id) && (
+                  <View
+                    style={[
+                      center,
+                      {
+                        position: 'absolute',
+                        top: 9,
+                        start: 9,
+                        width: 24,
+                        height: 24,
+                        backgroundColor: C.sel,
+                        borderRadius: 14,
+                      },
+                    ]}
+                  >
+                    <Icon n="check" c="white" s={15} />
+                  </View>
+                )}
               </Pressable>
             ))}
-            {!list.length && <Text style={st.muted}>چیزی پیدا نشد. دسته یا جستجو را تغییر بده.</Text>}
           </ScrollView>
-          <View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {ids.map((id) => (
-                <Pressable key={id} onPress={() => set(toggle(ids, id))} style={{ marginEnd: 6 }}>
-                  <Pic g={all.find((g) => g.id === id)} h={56} w={56} radius={12} />
-                  <View style={{ position: 'absolute', top: 0, end: 0, backgroundColor: C.soft, borderRadius: 9 }}>
-                    <Icon n="close" s={16} />
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
+          <View style={{ padding: 20, gap: 19 }}>
+            {ids.length ? (
+              <View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                  {ids.map((id) => (
+                    <Pressable key={id} onPress={() => set(toggle(ids, id))}>
+                      <Pic g={all.find((g) => g.id === id)} h={45} w={45} radius={9} />
+                      <View
+                        style={[
+                          center,
+                          {
+                            backgroundColor: '#777a',
+                            width: 16,
+                            height: 16,
+                            borderRadius: 9,
+                            position: 'absolute',
+                            top: 4,
+                            start: 4,
+                          },
+                        ]}
+                      >
+                        <Icon n="close" c="white" s={11} />
+                      </View>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : (
+              <Text style={{ fontSize: 13, color: '#999', textAlign: 'center', marginTop: 18 }}>
+                {shown.length
+                  ? t('Select items from your closet', 'لباس انتخاب کن')
+                  : t('No matching items', 'چیزی پیدا نشد')}
+              </Text>
+            )}
+            <Pill style={{ height: 40 }} kind="white" title={t('Done', 'تأیید انتخاب')} onPress={() => onDone(ids)} />
           </View>
-          <Pill title={'تأیید انتخاب · ' + fa(ids.length)} onPress={() => onDone(ids)} />
         </View>
       </View>
     </Modal>

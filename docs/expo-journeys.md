@@ -1,10 +1,10 @@
 # Poosha on Expo · Journey guide
 
-| Today · امروز | Add · افزودن | Discover · کشف |
+| Today · امروز | Add · افزودن | Stylist · استایلیست |
 | --- | --- | --- |
-| ![Today with an empty wardrobe](preview/home.png) | ![Wardrobe intake options](preview/add.png) | ![Discover and inspiration](preview/discover.png) |
+| ![Today with an empty wardrobe](preview/home.png) | ![Wardrobe intake options](preview/add.png) | ![Stylist composer](preview/stylist.png) |
 
-These are captures of the Expo web build at 390 × 844. The default guest wardrobe starts empty. A piece without a photo uses its color. The reference archive and testing fixtures stay out of the app.
+These are captures of the Expo web build at 440 × 956. The default guest wardrobe starts empty. A piece without a photo uses its color. The reference archive and testing fixtures stay out of the app.
 
 ## Run on a phone
 
@@ -19,11 +19,11 @@ Connect the phone and Mac to the same trusted Wi-Fi. Scan Metro’s QR code with
 
 ### A first session
 
-1. Tap **+ → عکس‌ها** and choose a top, trousers and shoes photographed separately on a contrasting background. Review the cutout and labels. Tap a category to confirm or correct it, then save. Reopen **کمد** after a reload and check your photos.
-2. Open **امروز** and tap the stylist prompt. Select a piece, change category or search, then confirm the selection. Ask for **برای جلسه کاری فردا، بدون جین**. Try a combination your closet cannot supply to see the missing pieces.
-3. Open an outfit in the studio. Keep a piece fixed while changing the others. Try **پرو روی من** with a full-length picture or use the flat lay. Save an owned look to **دفتر من** and schedule it in the calendar.
-4. In **کمد → آرزوها**, add a piece with a photo, name and optional price or link. Style it with your wardrobe. Choose **خریدم، به کمد ببر** and confirm only after buying. This removes the wish and adds the garment.
-5. In **دفتر من → سفرها**, choose stops and activities. Swap an outfit, check off a packing item and revisit the trip.
+1. Tap **+ → Pick from photos** and choose a top, trousers and shoes photographed separately on a contrasting background. Review the cutout and labels. Tap a category to confirm or correct it, then save. Reopen **Closet** after a reload and check your photos.
+2. Open **Home** and tap the stylist prompt. Select a piece, change category or search, then confirm the selection. Ask for **برای جلسه کاری فردا، بدون جین**. Try a combination your closet cannot supply to see the missing pieces.
+3. Open an outfit in the studio. Keep a piece fixed while changing the others. Try **Try on me** with a full-length picture or use the flat lay. Save an owned look to **Profile → Looks** and schedule it in the calendar.
+4. In **Closet → Wishlist**, add a piece with a photo, name and optional price or link. Style it with your wardrobe. Choose **I own this** and confirm only after buying. This removes the wish and adds the garment.
+5. In **Profile → Trips**, choose stops and activities. Swap an outfit, check off a packing item and revisit the trip.
 
 ## Optional local API
 
@@ -53,12 +53,12 @@ The supplied archive contained 37 current captures, 62 earlier images and 12 sto
 
 | Capture | Poosha path and behavior | Boundaries |
 | --- | --- | --- |
-| 6081, 6096 | Today, occasion suggestions, weather, reactions, wardrobe prompt, calendar, profile and friends | Weather is opt-in. Friends require sign-in. The fourth tab prioritizes the lookbook, with profile in the header. |
+| 6081, 6096 | Today, occasion suggestions, weather, reactions, wardrobe prompt, calendar, profile and friends | Weather is opt-in. Friends require sign-in. Profile is the fourth tab and includes Looks and Trips. |
 | 6082–6085 | Stylist conversation, refinement, closet and wish picker, persistent selection across filters and empty searches | Rules work locally. Use Discover for a reference image. Voice entry uses system dictation. |
 | 6086 | Activity links back to saved products, looks, plans and concierge previews | Local history and optional device reminders. Remote push delivery is outside this build. |
 | 6087–6090 | Outfit studio, add, hide, lock, regenerate, flat lay, title, notes, date, place and try-on | Owned looks can be saved and scheduled. Wish pieces can be previewed before buying. |
 | 6091–6093 | Add from camera, system gallery, multiple crops, closet video, product link, brand, pasted receipt or manual entry | Native scan analyzes recorded frames. Receipt entry takes text. Brand results need an authorized catalog. |
-| 6094–6095 | Review photo, cleaned image or cutout. Edit name, color, season, occasion and category. Find a brand or choose no brand. | Nine inventory choices. Jewelry and other pieces keep their labels while using the accessory slot for styling. |
+| 6094–6095 | Review photo, cleaned image or cutout. Edit name, color, season, occasion and category. Find a brand or choose no brand. | Ten inventory choices including suits. Jewelry and other pieces keep their labels while using the accessory slot for styling. |
 | 6097–6098 | Closet search, counts, filters, favorites, wear sorting, multiple selection, styling, editing and removal | A manual entry may have only a color. |
 | 6099–6105 | Wishes, recent views, sorting, filters, product photo, price and link, similar pieces, styling, try-on and confirmed transfer | User-entered details work offline. Merchant comparisons depend on feed coverage. |
 | 6106–6110 | Discover products, brands, looks or people. Follow a brand, switch items and looks, inspect components, share and try on. | Personal runway combines actual wardrobe and wish pieces. Social actions live on community posts. No promotional runway footage is bundled. |
@@ -72,7 +72,7 @@ The supplied archive contained 37 current captures, 62 earlier images and 12 sto
 - **01–02, onboarding and core.** Start as a guest. Add preferences in profile. Use the Jalali monthly log to track wear, browse closet statistics, save looks to collections or match a reference image against the closet. Review the suggested pieces before using them.
 - **03–05, closet scan, Prettify and dressing room.** Select several photos or crop up to six pieces from a single outfit. Compare the original with available cleanup options. Heavy image completion and CatVTON rendering are optional. Manual placement works with personal photos.
 - **06, travel.** Choose destinations and itinerary activities. Review suggestions, swap pieces or looks, filter the packing checklist, mark packed items and add plans to the calendar. Live forecasts depend on network availability.
-- **07–09, shopping, community and runway.** Use a saved wish as a starting point. In the signed-in community, use profiles, privacy, following, friend posts, comments, reports, restyling and the weekly Top 100. Open **کشف → نمایش استایل** for local combinations. Retailer data requires an [authorized feed](shop-feeds.md) in the API catalog directory.
+- **07–09, shopping, community and runway.** Use a saved wish as a starting point. In the signed-in community, use profiles, privacy, following, friend posts, comments, reports, restyling and the weekly Top 100. Open **Discover → Runway** for local combinations. Retailer data requires an [authorized feed](shop-feeds.md) in the API catalog directory.
 - **10, concierge.** Choose a city, wardrobe size and date. Review the plan, revisit it through Activity, cancel it or add photos yourself. This preview makes no appointment.
 - **12–13, store screens and video frames.** These overlap the onboarding, wardrobe browsing, styling, dressing room and cleanup flows. The app uses original Poosha screens and typography.
 
@@ -84,7 +84,7 @@ No neural weights were trained or downloaded for this change. A synthetic silhou
 
 ## Verification · 2026-12-17
 
-macOS, Node 26.13.1, Python 3.11.18, SQLite, Expo SDK 58 and Chrome in a Persian 390 × 844 viewport.
+macOS, Node 26.13.1, Python 3.11.18, SQLite, Expo SDK 58 and Chrome in a Persian 440 × 956 viewport.
 
 | Command or check | Observed |
 | --- | --- |

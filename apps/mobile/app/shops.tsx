@@ -1,8 +1,11 @@
+import { useFrame, center, shadow, Circle, Search, TitleBar, Strip } from '../src/frame';
+import { Icon } from '../src/ui';
+import { pending } from '../src/intake';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, View } from 'react-native';
+
 import { router, useLocalSearchParams } from 'expo-router';
-import { CATEGORIES, fa, type Category, type Garment } from '@poosha/core';
+import { type Category, type Garment } from '@poosha/core';
 import {
   asWish,
   bookmark,
@@ -17,7 +20,7 @@ import {
 import { asGarment, fitWithCloset, removeWish } from '@poosha/core/wish';
 import { client, useStore } from '../src/store';
 import { FlatLay } from '../src/shell';
-import { Bar } from '../src/social';
+
 import { openStudio, shareText, toggle } from '../src/studio';
 import { Text } from '../src/type';
 import { C, Chip, IconBtn, Pic, Pill, st } from '../src/ui';
@@ -28,9 +31,16 @@ const key = (p: ShopProduct) => p.shop + ':' + p.id;
 const brandId = (p: ShopProduct) => p.shop + ':' + p.brandSlug;
 
 export default function Shops() {
+  return <Shop />;
+}
+export function Shop({ embedded = false }: { embedded?: boolean }) {
+  const { t, dir, top } = useFrame(),
+    [filters, filter] = useState(false),
+    [active, focus] = useState(false);
+
   const { s, up, byId } = useStore(),
-    p = useLocalSearchParams<{ tab?: Tab; q?: string; category?: Category }>();
-  const [tab, setTab] = useState<Tab>(p.tab ?? 'all'),
+    p = useLocalSearchParams<{ tab?: Tab; q?: string; category?: Category; intake?: string }>();
+  const [tab, setTab] = useState<Tab>(p.intake ? 'all' : (p.tab ?? 'all')),
     [products, setProducts] = useState<ShopProduct[]>([]),
     [loading, setLoading] = useState(true),
     [attempt, setAttempt] = useState(0);
@@ -43,6 +53,7 @@ export default function Shops() {
     [looks, setLooks] = useState(false),
     [open, setOpen] = useState<ShopProduct>(),
     [undo, setUndo] = useState('');
+  const [feature, featureLook] = useState<ShopProduct>();
   const [limit, more] = useState(30);
   useEffect(() => {
     let active = true;
@@ -103,6 +114,7 @@ export default function Shops() {
   }
   function tryLook(x: ShopProduct, ids: string[] = []) {
     const wish = wished(x) ?? asWish(x);
+    featureLook(undefined);
     save(x);
     setOpen(undefined);
     openStudio(ids.length ? ids.map((id) => (id.startsWith('wish:') ? 'wish:' + wish.id : id)) : ['wish:' + wish.id]);
@@ -122,227 +134,617 @@ export default function Shops() {
     more(30);
   };
   const localRecent = (s.recent ?? []).flatMap((id) => s.wishlist?.filter((w) => w.id === id) ?? []);
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-      <Bar
-        title={current?.name ?? 'فروشگاه‌ها'}
-        right={<IconBtn n="heart" label="آرزوها" onPress={() => router.push('/wishlist')} />}
+
+  const intake = !!p.intake,
+    home = embedded && !active && !brand && !filters && !q && !sale && !cheap && !cat && !style && tab === 'all';
+  const onBrand = (b: (typeof brands)[number]) => {
+    setBrand(b.shop + ':' + b.slug);
+    setLooks(true);
+    filter(false);
+    reset();
+  };
+  function heart(x: ShopProduct) {
+    const v = wished(x);
+    if (v) {
+      up((y) => removeWish(y, v.id));
+      setUndo('');
+    } else save(x);
+  }
+  const toast = undo ? (
+    <View
+      style={[
+        st.row,
+        shadow,
+        { position: 'absolute', top, left: 16, right: 16, backgroundColor: '#171717ef', padding: 16, borderRadius: 44 },
+      ]}
+    >
+      <Text numberOfLines={3} style={{ flex: 1, color: 'white', fontSize: 13 }}>
+        {s.wishlist?.find((x) => x.id === undo)?.name} {t('has been added to your wishlist!', 'به آرزوها اضافه شد')}
+      </Text>
+      <Pill
+        small
+        kind="ghostdark"
+        title={t('Undo', 'بازگردانی')}
+        onPress={() => {
+          up((x) => removeWish(x, undo));
+          setUndo('');
+        }}
       />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {Object.entries(modes).map(([k, label]) => (
-            <Chip
-              key={k}
-              label={label}
-              on={!brand && tab === k}
-              onPress={() => {
-                setTab(k as Tab);
-                setBrand('');
-                setLooks(false);
-                reset();
-              }}
-            />
-          ))}
-        </ScrollView>
-        {current && (
-          <>
-            <View style={st.row}>
-              <Text style={[st.h1, { flex: 1 }]}>{current.name}</Text>
+      <IconBtn n="close" size={26} label="Close" c="white" onPress={() => setUndo('')} />
+    </View>
+  ) : null;
+  const product = (x: ShopProduct, width: '49.6%' | '32.8%' | number = '49.6%') => (
+    <Pressable
+      key={key(x)}
+      style={{ width, paddingBottom: 16 }}
+      onPress={() => {
+        if (intake && x.image) {
+          pending.uris = [x.image];
+          pending.multi = false;
+          pending.seeds = [
+            {
+              category: x.category,
+              name: x.title,
+              brand: x.brand,
+              color: x.color,
+              price: x.priceFinal,
+              occasions: x.occasions,
+            },
+          ];
+          router.replace('/review');
+        } else show(x);
+      }}
+    >
+      <Pic
+        g={{ ...x, name: x.title }}
+        w="100%"
+        bg={current ? 'white' : C.panel}
+        h={intake ? 105 : typeof width === 'number' ? 184 : 268}
+      />
+      {!intake && (
+        <Pressable
+          style={{ position: 'absolute', top: 12, end: 12 }}
+          accessibilityLabel={wished(x) ? 'Remove from wishlist' : 'Save to wishlist'}
+          hitSlop={8}
+          onPress={() => heart(x)}
+        >
+          <Icon n="heart" s={20} fill={wished(x) ? '#111' : '#939393'} c={wished(x) ? '#111' : '#939393'} />
+        </Pressable>
+      )}
+      <View style={{ paddingTop: 7, paddingHorizontal: 3, gap: 3 }}>
+        <Text numberOfLines={1} style={{ fontWeight: '500', fontSize: 13, color: intake ? 'white' : 'black' }}>
+          {x.brand}
+        </Text>
+        <Text numberOfLines={1} style={{ color: '#888', fontSize: 12 }}>
+          {x.title}
+        </Text>
+        {!!x.priceFinal && <Text style={{ fontSize: 11, color: '#888' }}>{priceText(x)}</Text>}
+        {tab === 'picks' && <Text style={st.muted}>{picks.find((a) => a.product === x)?.why}</Text>}
+      </View>
+    </Pressable>
+  );
+  const grid = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 2 };
+  const control = (name: string, fn: () => void, on = false, icon = 'chev') => (
+    <Pressable
+      onPress={fn}
+      style={[
+        st.row,
+        center,
+        shadow,
+        { paddingHorizontal: 13, height: 36, borderRadius: 24, backgroundColor: on ? 'black' : 'white' },
+      ]}
+    >
+      <Text style={{ color: on ? 'white' : 'black' }}>{name}</Text>
+      <Icon n={icon} c={on ? 'white' : 'black'} s={14} />
+    </Pressable>
+  );
+  const priceControls = (
+    <View style={[st.row, { marginVertical: 16 }]}>
+      <Circle label="Filters" icon="sliders" size={36} onPress={() => filter(!filters)} />
+      {control(t('Brand', 'برند'), () => {
+        setTab('brands');
+        setBrand('');
+        setOpen(undefined);
+      })}
+      {control(t('Price', 'قیمت'), () => setCheap(!cheap), cheap)}
+      {control(t('Sort', 'مرتب‌سازی'), () => setCheap(!cheap))}
+    </View>
+  );
+  const noFeed = (
+    <View style={[center, { padding: 30, gap: 12 }]}>
+      {loading ? (
+        <ActivityIndicator />
+      ) : (
+        <>
+          <Text style={{ color: '#888', textAlign: 'center' }}>
+            {!products.length
+              ? t('No current shop listings', 'کاتالوگ تازه در دسترس نیست')
+              : t('No matching items', 'موردی پیدا نشد')}
+          </Text>
+          <Text
+            style={{ color: intake ? 'white' : 'black' }}
+            onPress={() => {
+              reset();
+              setAttempt(attempt + 1);
+            }}
+          >
+            {t('Refresh', 'تلاش دوباره')}
+          </Text>
+        </>
+      )}
+    </View>
+  );
+  const search = (
+    <View style={[st.row, { paddingHorizontal: 16, paddingTop: 6 }]}>
+      {!embedded && !intake && <Circle icon="left" label="Back" />}
+      <Search
+        dark={intake}
+        style={intake ? {} : { backgroundColor: 'white', ...shadow }}
+        value={q}
+        placeholder={
+          intake
+            ? t('Search by brand', 'جستجوی برند')
+            : t('Products, brands, looks, people', 'محصول، برند، استایل یا افراد')
+        }
+        onChangeText={setQ}
+        onFocus={() => focus(true)}
+        onSubmitEditing={() => {
+          focus(true);
+          setTab('all');
+        }}
+      />
+      {active || intake ? (
+        <Circle
+          icon="close"
+          label="Close"
+          dark={intake}
+          onPress={() => {
+            if (intake && !q) router.back();
+            else {
+              reset();
+              focus(false);
+              setTab('all');
+            }
+          }}
+        />
+      ) : (
+        <View>
+          <Circle icon="heart" label="Wishlist" onPress={() => router.push('/wishlist')} />
+          {!!s.wishlist?.length && (
+            <View
+              style={[
+                center,
+                {
+                  position: 'absolute',
+                  top: -5,
+                  end: -2,
+                  backgroundColor: 'black',
+                  width: 17,
+                  height: 17,
+                  borderRadius: 11,
+                },
+              ]}
+            >
+              <Text style={{ color: 'white', fontSize: 10 }}>{s.wishlist.length}</Text>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+  const keys = (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 26, gap: 10 }}
+    >
+      <Circle icon="sliders" label="Filters" size={36} onPress={() => filter(!filters)} />
+      {control(t('Sale', 'تخفیف'), () => setSale(!sale), sale, 'bag')}
+      {control(
+        t('Brand', 'برند'),
+        () => {
+          setTab(tab === 'brands' ? 'all' : 'brands');
+          focus(false);
+        },
+        tab === 'brands',
+      )}
+      {control(t('Pairs with', 'ست با'), () => setTab(tab === 'picks' ? 'all' : 'picks'), tab === 'picks')}
+      {control(t('Price', 'قیمت'), () => setCheap(!cheap), cheap)}
+      {control(
+        t('Reset', 'بازنشانی'),
+        () => {
+          reset();
+          setTab('all');
+          filter(false);
+          focus(false);
+        },
+        false,
+        'refresh',
+      )}
+    </ScrollView>
+  );
+  return (
+    <View
+      style={{
+        flex: 1,
+        direction: dir,
+        paddingTop: top,
+        backgroundColor: intake ? C.sheet : current ? C.panel : 'white',
+      }}
+    >
+      {!current && tab !== 'recent' && search}
+      {tab === 'recent' && !current && <TitleBar title={t('Recently viewed', 'تازه دیده‌شده‌ها')} />}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 140 }}
+      >
+        {current ? (
+          <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+            <View style={[st.row, { justifyContent: 'space-between' }]}>
+              <Circle
+                icon="left"
+                label="Back"
+                onPress={() => {
+                  setBrand('');
+                  setLooks(false);
+                }}
+              />
+              <Circle
+                icon="search"
+                label="Search"
+                onPress={() => {
+                  setBrand('');
+                  setLooks(false);
+                  focus(true);
+                  setQ(current.name);
+                }}
+              />
+            </View>
+            <View style={[center, { gap: 12, paddingTop: 10, paddingBottom: 18 }]}>
+              <Text style={{ fontWeight: '600', fontSize: 26, letterSpacing: 2 }}>{current.name.toUpperCase()}</Text>
               <Pill
                 small
-                kind={followed.includes(brand) ? 'outline' : 'black'}
-                title={followed.includes(brand) ? 'دنبال می‌کنی' : 'دنبال کردن'}
+                icon="heart"
+                kind={followed.includes(brand) ? 'black' : 'white'}
+                style={shadow}
+                title={followed.includes(brand) ? t('Following', 'دنبال می‌کنی') : t('Follow', 'دنبال کردن')}
                 onPress={() =>
                   up((y) => ({ ...y, profile: { ...y.profile, brands: toggle(y.profile.brands ?? [], brand) } }))
                 }
               />
             </View>
-            <View style={st.row}>
-              <Chip label="لباس‌ها" on={!looks} onPress={() => setLooks(false)} />
-              <Chip label="استایل‌ها" on={looks} onPress={() => setLooks(true)} />
-            </View>
-            {looks && <Text style={st.muted}>پیش‌نمایش مجموعه با محصولات برند و لباس‌های کمد تو</Text>}
-          </>
-        )}
-        {tab === 'recent' &&
-          localRecent.map((w) => (
-            <Pressable
-              key={w.id}
-              style={[st.row, st.card]}
-              onPress={() => router.push({ pathname: '/wishlist', params: { id: w.id } })}
-            >
-              <Pic g={asGarment(w)} w={64} h={68} />
-              <Text style={{ flex: 1 }}>{w.name}</Text>
-              {!!w.price && <Text>{fa(w.price)} تومان</Text>}
-            </Pressable>
-          ))}
-        {tab !== 'recent' && (
-          <TextInput value={q} onChangeText={setQ} placeholder="جستجوی محصول یا برند" style={st.input} />
-        )}
-        {loading ? (
-          <ActivityIndicator color={C.accent} />
-        ) : !products.length ? (
-          <View style={[st.card, { gap: 12 }]}>
-            <Text style={st.h3}>کاتالوگ تازه در دسترس نیست</Text>
-            <Text style={st.muted}>
-              برای دیدن محصولات، سرور لپ‌تاپ و فهرست به‌روز فروشگاه لازم است. می‌توانی عکس و لینک یک محصول را به آرزوها
-              اضافه کنی.
-            </Text>
-            <Pill title="برندها و استایل‌های خودم" onPress={() => router.push('/runway')} />
-            <Pill title="افزودن به آرزوها" onPress={() => router.push('/wishlist?add=1')} />
-            <Pill kind="outline" title="تلاش دوباره" onPress={() => setAttempt(attempt + 1)} />
-          </View>
-        ) : tab === 'brands' && !brand ? (
-          <>
-            {brands
-              .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
-              .map((b) => (
+            <View style={[st.row, shadow, { borderRadius: 28, backgroundColor: 'white', padding: 5 }]}>
+              {[t('Looks', 'استایل‌ها'), t('Items', 'لباس‌ها')].map((l, i) => (
                 <Pressable
-                  key={b.shop + ':' + b.slug}
-                  style={[st.row, st.card, { marginVertical: 0 }]}
-                  onPress={() => {
-                    setBrand(b.shop + ':' + b.slug);
-                    reset();
-                  }}
+                  key={l}
+                  onPress={() => setLooks(!i)}
+                  style={[
+                    center,
+                    { height: 42, flex: 1, borderRadius: 22, backgroundColor: looks === !i ? C.panel : 'white' },
+                  ]}
                 >
-                  <Pic g={{ image: b.image, name: b.name }} w={80} h={80} radius={14} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={st.h3}>{b.name}</Text>
-                    <Text style={st.muted}>
-                      {b.shopLabel} · {fa(b.count)} محصول
-                    </Text>
-                  </View>
-                  {followed.includes(b.shop + ':' + b.slug) && (
-                    <IconBtn n="heart" label="دنبال شده" onPress={() => setBrand(b.shop + ':' + b.slug)} />
-                  )}
+                  <Text style={{ fontWeight: '500' }}>{l}</Text>
                 </Pressable>
               ))}
-          </>
+            </View>
+          </View>
+        ) : tab === 'recent' ? null : intake ? (
+          <Strip
+            dark
+            active={cat ?? 'all'}
+            onPick={(k) =>
+              setCat(
+                k === 'all' ? undefined : k === 'suit' ? 'layer' : k === 'other' || k === 'jewelry' ? 'accessory' : k,
+              )
+            }
+          />
         ) : (
+          keys
+        )}
+        {filters && !current && (
           <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Chip label="تخفیف" on={sale} onPress={() => setSale(!sale)} />
-              <Chip label="کمترین قیمت" on={cheap} onPress={() => setCheap(!cheap)} />
-              {Object.entries(CATEGORIES).map(([k, l]) => (
-                <Chip key={k} label={l} on={cat === k} onPress={() => setCat(cat === k ? undefined : (k as Category))} />
-              ))}
-            </ScrollView>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <Strip
+              active={cat ?? 'all'}
+              onPick={(k) =>
+                setCat(
+                  k === 'all' ? undefined : k === 'suit' ? 'layer' : k === 'other' || k === 'jewelry' ? 'accessory' : k,
+                )
+              }
+            />
+            <ScrollView horizontal contentContainerStyle={{ padding: 14 }}>
               {STYLES.map((v) => (
-                <Chip key={v} label={v} on={style === v} onPress={() => setStyle(style === v ? '' : v)} />
+                <Chip key={v} label={v} on={v === style} onPress={() => setStyle(style === v ? '' : v)} />
               ))}
             </ScrollView>
-            {!list.length && (
-              <Text style={st.muted}>{tab === 'picks' ? 'ترکیب کاملی با کمدت پیدا نشد.' : 'محصولی پیدا نشد.'}</Text>
-            )}
-            <View style={[st.wrap, { justifyContent: 'space-between', rowGap: 14 }]}>
-              {list.slice(0, limit).map((x) => {
-                const v = looks ? preview(x) : null,
-                  look = v?.fit.looks[0];
-                return (
-                  <Pressable
-                    key={key(x)}
-                    onPress={() => show(x)}
+          </>
+        )}
+        {active && !intake && !current && (
+          <View style={[st.wrap, { paddingHorizontal: 16, paddingBottom: 14 }]}>
+            <Chip label={t('People', 'افراد')} onPress={() => router.push({ pathname: '/community', params: { q } })} />
+            <Chip label={t('Looks', 'استایل‌ها')} onPress={() => router.push('/runway')} />
+            {s.saved
+              .filter((x) => q && x.title.includes(q))
+              .map((l) => (
+                <Chip key={l.id} label={l.title} onPress={() => openStudio(l.ids, { look: l.id })} />
+              ))}
+          </View>
+        )}
+        {home && (
+          <View style={{ paddingTop: 28, gap: 14 }}>
+            <Text style={[st.h3, { paddingHorizontal: 16 }]}>{t('Exclusively on Poosha', 'ویژه پوشا')}</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 4, paddingHorizontal: 16 }}
+            >
+              {brands.slice(0, 12).map((b) => (
+                <Pressable
+                  key={b.shop + b.slug}
+                  style={{ width: 158, height: 242, backgroundColor: C.panel }}
+                  onPress={() => onBrand(b)}
+                >
+                  <Pic g={{ image: b.image }} w={158} h={202} />
+                  <Text
+                    numberOfLines={1}
                     style={{
-                      width: looks ? '100%' : '48%',
-                      backgroundColor: '#fff',
-                      padding: 10,
-                      borderRadius: 18,
-                      gap: 5,
+                      position: 'absolute',
+                      top: 60,
+                      alignSelf: 'center',
+                      letterSpacing: 1,
+                      fontSize: 17,
+                      fontWeight: '600',
                     }}
                   >
-                    {v && look ? (
-                      <FlatLay ids={look.ids} byId={v.by} height={240} />
+                    {b.name}
+                  </Text>
+                  <Pill
+                    small
+                    style={{ alignSelf: 'center', marginTop: -10 }}
+                    title={t('TRY ON', 'پرو')}
+                    onPress={() => onBrand(b)}
+                  />
+                </Pressable>
+              ))}
+              {!brands.length &&
+                (
+                  [
+                    [t('Runway', 'نمایش استایل'), 'dress', '/runway'],
+                    [t('Inspiration', 'الهام'), 'image', '/inspiration'],
+                    [t('Community', 'جامعه پوشا'), 'me', '/community'],
+                  ] as const
+                ).map(([l, i, path], idx) => (
+                  <Pressable
+                    key={i}
+                    style={[center, { width: 158, height: 242, backgroundColor: C.panel, gap: 18 }]}
+                    onPress={() => router.push(path)}
+                  >
+                    {s.wardrobe[idx]?.image ? <Pic g={s.wardrobe[idx]} w={154} h={158} /> : <Icon n={i} s={42} w={1} />}
+                    <Text style={{ fontSize: 16, fontWeight: '500' }}>{l}</Text>
+                  </Pressable>
+                ))}
+            </ScrollView>
+            <Pressable
+              onPress={() => router.push('/shops?tab=recent')}
+              style={[st.row, { paddingHorizontal: 16, justifyContent: 'space-between', marginTop: 16 }]}
+            >
+              <Text style={st.h3}>{t('Recently viewed', 'تازه دیده‌شده‌ها')}</Text>
+              <Icon n="right" s={16} />
+            </Pressable>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, paddingHorizontal: 10 }}
+            >
+              {recent.map((x) => product(x, 139))}
+              {localRecent.map((w) => (
+                <Pressable key={w.id} onPress={() => router.push({ pathname: '/wishlist', params: { id: w.id } })}>
+                  <Pic g={asGarment(w)} w={139} h={184} />
+                  <Text numberOfLines={1} style={{ width: 139, marginTop: 6 }}>
+                    {w.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {!recent.length && !localRecent.length && (
+              <Text style={{ color: '#888', paddingHorizontal: 16 }}>
+                {t('Items you view will appear here.', 'کالاهای دیده‌شده اینجا نمایش داده می‌شوند.')}
+              </Text>
+            )}
+            <Text style={[st.h3, { padding: 16 }]}>{t('More of what you like', 'پیشنهاد برای تو')}</Text>
+          </View>
+        )}
+        {tab === 'recent' && (
+          <View style={[grid, { paddingHorizontal: 16 }]}>
+            {localRecent.map((w) => (
+              <Pressable
+                key={w.id}
+                style={{ width: '49%' }}
+                onPress={() => router.push({ pathname: '/wishlist', params: { id: w.id } })}
+              >
+                <Pic g={asGarment(w)} w="100%" h={260} />
+                <Text>{w.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {tab === 'brands' && !current ? (
+          brands
+            .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
+            .map((b) => (
+              <Pressable key={b.shop + b.slug} style={[st.row, { padding: 16 }]} onPress={() => onBrand(b)}>
+                <Pic g={{ image: b.image }} w={62} h={70} />
+                <Text style={[st.h3, { flex: 1 }]}>{b.name}</Text>
+                <Icon n="right" s={16} />
+              </Pressable>
+            ))
+        ) : current && looks ? (
+          <View style={{ padding: 16, gap: 16 }}>
+            <Text style={{ marginTop: 18, fontSize: 16 }}>
+              {t('Tap any look to try it on your avatar', 'برای پرو یک استایل را انتخاب کن')}
+            </Text>
+            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
+              {list.slice(0, 15).map((x) => {
+                const v = preview(x),
+                  l = v.fit.looks[0];
+                return (
+                  <Pressable
+                    style={{ width: 305, marginEnd: 12, backgroundColor: 'white', padding: 14 }}
+                    key={key(x)}
+                    onPress={() => featureLook(x)}
+                  >
+                    {l ? (
+                      <FlatLay ids={l.ids} byId={v.by} height={450} />
                     ) : (
-                      <Pic g={{ ...x, name: x.title }} w="100%" h={166} radius={12} />
+                      <Pic g={{ image: x.image }} w="100%" h={450} />
                     )}
-                    <Text style={{ fontWeight: '700' }} numberOfLines={2}>
-                      {x.title}
-                    </Text>
-                    <Text style={st.muted}>
-                      {x.brand} · {x.shopLabel}
-                    </Text>
-                    {x.priceFinal ? <Text>{priceText(x)}</Text> : null}
-                    {wished(x) && <Text style={{ color: C.accent }}>در آرزوها</Text>}
-                    {tab === 'picks' && <Text style={st.muted}>{picks.find((a) => a.product === x)?.why}</Text>}
-                    {looks && (
-                      <Pill
-                        small
-                        title={look ? 'پرو و ویرایش' : 'ذخیره و ساخت استایل'}
-                        onPress={() => tryLook(x, look?.ids)}
-                      />
-                    )}
+                    <Pill title={t('Try on me', 'پرو و ویرایش')} onPress={() => tryLook(x, l?.ids)} />
                   </Pressable>
                 );
               })}
-            </View>
-            {list.length > limit && <Pill kind="outline" title="بیشتر" onPress={() => more(limit + 30)} />}
-          </>
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={[grid, { paddingHorizontal: 16, marginTop: current ? 24 : 0 }]}>
+            {list.slice(0, limit).map((x) => product(x, intake ? '32.8%' : '49.6%'))}
+          </View>
+        )}
+        {!list.length && !(tab === 'recent' && localRecent.length > 0) && noFeed}
+        {list.length > limit && <Pill kind="outline" title={t('More', 'بیشتر')} onPress={() => more(limit + 30)} />}
+        {!intake && (
+          <View style={[st.wrap, { padding: 16 }]}>
+            <Chip label={t('Runway', 'نمایش استایل')} onPress={() => router.push('/runway')} />
+            <Chip label={t('Inspiration', 'عکس الهام')} onPress={() => router.push('/inspiration')} />
+            <Chip label={t('Community', 'جامعه پوشا')} onPress={() => router.push('/community')} />
+            <Chip label={t('Wishlist', 'آرزوها')} onPress={() => router.push('/wishlist?add=1')} />
+          </View>
+        )}
+        {intake && (
+          <Pill
+            kind="white"
+            style={{ margin: 16 }}
+            title={t('Add manually', 'دستی')}
+            onPress={() => router.replace('/garment')}
+          />
         )}
       </ScrollView>
-      <Modal visible={!!open} transparent animationType="slide" onRequestClose={() => setOpen(undefined)}>
-        <Pressable style={{ flex: 1, backgroundColor: '#26182366' }} onPress={() => setOpen(undefined)} />
-        {open && selected && (
-          <View style={{ maxHeight: '87%', backgroundColor: C.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
-            <ScrollView contentContainerStyle={{ padding: 18, gap: 12, paddingBottom: 40 }}>
-              <View style={st.row}>
-                <IconBtn n="close" label="بستن" onPress={() => setOpen(undefined)} />
-                <Text style={[st.h3, { flex: 1 }]}>{open.brand}</Text>
-                <IconBtn n="send" label="اشتراک" onPress={() => shareText(open.title + ' ' + open.url)} />
-              </View>
-              <Pic g={{ ...open, name: open.title }} w="100%" h={255} radius={18} />
-              <Text style={st.h3}>{open.title}</Text>
-              <Text>{priceText(open)}</Text>
-              <Text style={st.muted}>{sourceText(open)}</Text>
-              <View style={st.row}>
-                <Pill style={{ flex: 1 }} small title="خرید در فروشگاه" onPress={() => Linking.openURL(open.url)} />
+      {!open && toast}
+      <Modal visible={!!feature} animationType="slide" onRequestClose={() => featureLook(undefined)}>
+        {feature &&
+          (() => {
+            const v = preview(feature),
+              ids = v.fit.looks[0]?.ids ?? ['wish:' + asWish(feature).id];
+            return (
+              <View style={[center, { flex: 1, direction: dir, backgroundColor: 'white', paddingHorizontal: 30 }]}>
+                <View style={{ width: '100%' }}>
+                  <FlatLay ids={ids} byId={v.by} height={470} />
+                </View>
+                <View style={{ position: 'absolute', top, left: 16 }}>
+                  <Circle label="Back" icon="left" onPress={() => featureLook(undefined)} />
+                </View>
+                <View style={{ position: 'absolute', bottom: 136, start: 16, gap: 12 }}>
+                  {ids.map((id) => (
+                    <Pressable
+                      key={id}
+                      onPress={() => {
+                        featureLook(undefined);
+                        if (id.startsWith('wish:')) show(feature);
+                        else router.push({ pathname: '/item', params: { id } });
+                      }}
+                      style={shadow}
+                    >
+                      <Pic w={56} h={56} radius={12} bg="white" g={v.by(id)} />
+                      <Text numberOfLines={1} style={{ width: 56, textAlign: 'center', fontSize: 10 }}>
+                        {v.by(id)?.brand || v.by(id)?.name}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={{ position: 'absolute', bottom: 140, end: 16, gap: 15 }}>
+                  <IconBtn n={wished(feature) ? 'check' : 'heart'} label="Wishlist" onPress={() => heart(feature)} />
+                  <IconBtn n="share" label="Share" onPress={() => shareText(feature.title + ' ' + feature.url)} />
+                  <IconBtn
+                    n="refresh"
+                    label="Next look"
+                    onPress={() => featureLook(list[(list.indexOf(feature) + 1) % list.length])}
+                  />
+                </View>
                 <Pill
-                  kind="outline"
-                  small
-                  icon="heart"
-                  title={wished(open) ? 'در آرزوها' : 'ذخیره'}
-                  disabled={!!wished(open)}
-                  onPress={() => save(open)}
+                  style={{ position: 'absolute', bottom: 64, end: 16, height: 54 }}
+                  title={t('Try on me', 'پرو روی من')}
+                  onPress={() => tryLook(feature, ids)}
                 />
               </View>
-              {undo && (
-                <Pill
-                  small
-                  title="به آرزوها اضافه شد · بازگردانی"
-                  onPress={() => {
-                    up((x) => removeWish(x, undo));
-                    setUndo('');
-                  }}
+            );
+          })()}
+      </Modal>
+      <Modal visible={!!open} animationType="slide" onRequestClose={() => setOpen(undefined)}>
+        {open && selected && (
+          <View style={{ flex: 1, direction: dir, backgroundColor: 'white' }}>
+            <ScrollView contentContainerStyle={{ padding: 16, paddingTop: top, paddingBottom: 80, gap: 14 }}>
+              <Pic g={{ image: open.image }} w="100%" h={405} bg="white" />
+              <View style={{ alignItems: 'flex-end' }}>
+                <Pill small icon="me" title={t('Try on', 'پرو')} onPress={() => tryLook(open)} />
+              </View>
+              <Text style={st.h3}>{open.brand}</Text>
+              <Text style={{ fontSize: 16, lineHeight: 24 }}>{open.title}</Text>
+              <Text>{priceText(open)}</Text>
+              <Pill
+                title={t('Shop', 'خرید در فروشگاه')}
+                style={{ height: 56 }}
+                onPress={() => Linking.openURL(open.url)}
+              />
+              <Text style={{ fontSize: 12, color: '#777' }}>{sourceText(open)}</Text>
+              <Text style={[st.h3, { marginTop: 16 }]}>{t('Similar Suggestions', 'پیشنهادهای مشابه')}</Text>
+              {priceControls}
+              {filters && (
+                <Strip
+                  active={cat ?? 'all'}
+                  onPick={(k) =>
+                    setCat(
+                      k === 'all'
+                        ? undefined
+                        : k === 'suit'
+                          ? 'layer'
+                          : k === 'other' || k === 'jewelry'
+                            ? 'accessory'
+                            : k,
+                    )
+                  }
                 />
               )}
-              <Pill title="ذخیره و پرو" onPress={() => tryLook(open)} />
-              {selected.fit.similar.map((g) => (
-                <Text key={g.id} style={{ color: C.warn }}>
-                  مشابهش را داری · {g.name}
-                </Text>
-              ))}
+              <View style={grid}>
+                {products
+                  .filter((x) => key(x) !== key(open) && x.category === (cat || open.category))
+                  .sort((a, b) => (cheap ? (a.priceFinal ?? Infinity) - (b.priceFinal ?? Infinity) : 0))
+                  .slice(0, 10)
+                  .map((x) => product(x))}
+              </View>
               {selected.fit.looks.map((l) => (
-                <Pressable key={l.id} onPress={() => tryLook(open, l.ids)} style={st.card}>
-                  <Text>{l.title} · شخصی‌سازی</Text>
-                  <FlatLay ids={l.ids} byId={selected.by} height={205} />
+                <Pressable key={l.id} onPress={() => tryLook(open, l.ids)}>
+                  <FlatLay ids={l.ids} byId={selected.by} height={280} />
                 </Pressable>
               ))}
-              <Pill
-                kind="outline"
-                title="مشاهده و فیلتر مشابه‌ها"
-                onPress={() => {
-                  reset();
-                  setCat(open.category);
-                  setTab('all');
-                  setBrand('');
-                  setLooks(false);
-                  setOpen(undefined);
-                }}
-              />
+              {selected.fit.similar.map((g) => (
+                <Text key={g.id}>
+                  {t('Already in your closet', 'مشابهش را داری')} · {g.name}
+                </Text>
+              ))}
             </ScrollView>
+            <View style={[st.row, { position: 'absolute', left: 16, right: 16, top }]}>
+              <Circle icon="left" label="Back" onPress={() => setOpen(undefined)} />
+              <View style={{ flex: 1 }} />
+              <Circle icon="share" label="Share" onPress={() => shareText(open.title + ' ' + open.url)} />
+              <Circle
+                icon={wished(open) ? 'check' : 'heart'}
+                label={wished(open) ? 'Remove' : 'Save'}
+                onPress={() => heart(open)}
+              />
+            </View>
+            {toast}
           </View>
         )}
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }

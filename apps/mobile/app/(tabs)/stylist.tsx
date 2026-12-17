@@ -1,10 +1,20 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFrame, Circle, shadow, center } from '../../src/frame';
 // Stylist as a chat: each message refines the previous request (@poosha/core/chat). History stays on this phone.
 import { useEffect, useRef, useState } from 'react';
 import { Picker, openStudio, pieces } from '../../src/studio';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+  View,
+} from 'react-native';
 import { Text } from '../../src/type';
-import { SafeAreaView } from 'react-native-safe-area-context';
+
 import { lookKey, OCCASIONS, markWorn, planLook, saveLook, today, uid } from '@poosha/core';
 import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
 import { client, useStore } from '../../src/store';
@@ -82,114 +92,144 @@ export default function Stylist() {
   const lockIds = [...new Set([...(last?.req?.locked ?? []), ...locks])],
     exIds = last?.req?.excluded ?? [];
 
+  const { dir, t: label, top, bottom } = useFrame(),
+    [hint, show] = useState(false),
+    [voice, voiceHint] = useState(false);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const prompt = label('Help me put together a work outfit from my closet.', PROMPTS[0]);
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={0}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: 10 }}>
-          <IconBtn n="back" label="امروز" onPress={() => router.navigate('/')} />
-          <Text style={[st.h1, { flex: 1 }]}>استایلیست</Text>
-          {chat.length > 0 && (
+    <LinearGradient
+      colors={['#f5f5f5', '#dae6f0', '#f2f2f2', '#f2f2f2']}
+      locations={[0, 0.3, 0.56, 1]}
+      style={{ flex: 1, direction: dir, paddingTop: top }}
+    >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[st.row, { paddingHorizontal: 18, paddingTop: 6, justifyContent: 'space-between' }]}>
+          <Circle icon="close" label={label('Close', 'بستن')} onPress={() => router.navigate('/')} />
+          {!!chat.length && (
             <Text
               onPress={() => {
                 setLocks([]);
                 setShopping(false);
                 up((x) => ({ ...x, chat: [] }));
               }}
-              style={{ fontSize: 13, textDecorationLine: 'underline', color: '#444' }}
             >
-              گفتگوی تازه
+              {label('New chat', 'گفتگوی تازه')}
             </Text>
           )}
         </View>
-        <ScrollView
-          ref={scroll as never}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-          contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 10 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={st.muted}>
-            {user
-              ? 'اگر مدل سرور فعال باشد از آن استفاده می‌شود؛ وگرنه قواعد محلی.'
-              : 'حالت قواعد محلی. برای هوش مصنوعی وارد حساب شو.'}{' '}
-            هر پیام، پیشنهاد قبلی را دقیق‌تر می‌کند. برای گفتن درخواستت از میکروفون صفحه‌کلید استفاده کن.
-          </Text>
-          <View style={st.wrap}>
-            <Chip label="از کمد" on={!shopping} onPress={() => setShopping(false)} />
-            <Chip label="با آرزوها" on={shopping} onPress={() => setShopping(true)} />
+        {!chat.length ? (
+          <View style={[center, { flex: 1, paddingBottom: 16 }]}>
+            <Text style={{ fontSize: 20, textAlign: 'center', lineHeight: 28 }}>
+              {label(
+                'Good ' +
+                  (new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'),
+                'سلام',
+              )}
+              {s.profile.name ? ', ' + s.profile.name.split(' ')[0] : ''}
+              {'\n'}
+              {label('How can I style you?', 'چه استایلی می‌خواهی؟')}
+            </Text>
           </View>
-          {shopping && (
-            <Text style={st.muted} onPress={() => router.push('/wishlist')}>
-              از آرزوها هم پیشنهاد می‌دهم. برای دیدن یا افزودن تکه بزن.
+        ) : (
+          <ScrollView
+            ref={scroll as never}
+            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+            contentContainerStyle={{ padding: 16, gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {chat.map((t) =>
+              t.role === 'user' ? (
+                <View
+                  key={t.id}
+                  style={{
+                    alignSelf: 'flex-start',
+                    maxWidth: '88%',
+                    backgroundColor: C.ink,
+                    borderRadius: 18,
+                    paddingVertical: 9,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 14, textAlign: 'left' }}>{t.text}</Text>
+                </View>
+              ) : (
+                <View key={t.id} style={{ backgroundColor: '#fff', borderRadius: 18, padding: 12, gap: 8 }}>
+                  <Text style={{ fontSize: 14, textAlign: 'left' }}>{t.text}</Text>
+                  {t.result?.ok &&
+                    t.result.looks.map((l) => (
+                      <LookCard key={l.id} look={l} byId={byId}>
+                        <Btn title="ویرایش و پرو" onPress={() => openStudio(l.ids, { occasion: l.occasion })} />
+                        {!l.ids.some((id) => id.startsWith('wish:') || !byId(id)) && (
+                          <>
+                            <Btn
+                              title={s.saved.some((a) => lookKey(a.ids) === lookKey(l.ids)) ? 'ذخیره شد' : 'ذخیره'}
+                              onPress={() => up((x) => saveLook(x, l))}
+                            />
+                            <Btn
+                              title={
+                                s.plan.some((a) => a.date === today() && lookKey(a.ids) === lookKey(l.ids))
+                                  ? 'در تقویم'
+                                  : 'برای امروز'
+                              }
+                              kind="ghost"
+                              onPress={() => up((x) => planLook(x, today(), l.ids, l.title))}
+                            />
+                            <Btn title="پوشیدم" kind="ghost" onPress={() => up((x) => markWorn(x, l.ids))} />
+                          </>
+                        )}
+                      </LookCard>
+                    ))}
+                  {t.result?.ok && (
+                    <Text style={{ fontSize: 11.5, color: C.muted, textAlign: 'left' }}>
+                      {t.result.source === 'ai' ? 'هوش مصنوعی · شناسه‌ها بررسی شد' : 'قواعد محلی'}
+                    </Text>
+                  )}
+                </View>
+              ),
+            )}
+            {busy && (
+              <View style={{ backgroundColor: '#fff', borderRadius: 18, padding: 14 }}>
+                <ActivityIndicator color={C.ink} />
+              </View>
+            )}
+          </ScrollView>
+        )}
+        <View style={{ paddingHorizontal: 12, paddingBottom: bottom + 6, gap: 8 }}>
+          {hint && (
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 12, color: '#555' }}>
+                {user
+                  ? label('Local rules or your configured model', 'قواعد محلی یا مدل شما')
+                  : label('On-device styling rules', 'قواعد محلی')}
+              </Text>
+              <View style={st.wrap}>
+                {PROMPTS.map((p) => (
+                  <Chip
+                    key={p}
+                    label={p}
+                    onPress={() => {
+                      show(false);
+                      send(p);
+                    }}
+                  />
+                ))}
+              </View>
+              <View style={st.row}>
+                <Chip
+                  label={label('Include wishlist', 'با آرزوها')}
+                  on={shopping}
+                  onPress={() => setShopping(!shopping)}
+                />
+                <Chip label={label('Inspiration photo', 'عکس الهام')} onPress={() => router.push('/inspiration')} />
+              </View>
+            </View>
+          )}
+          {voice && (
+            <Text style={{ fontSize: 12, textAlign: 'center' }}>
+              {label('Tap the microphone on your keyboard to dictate.', 'از میکروفون صفحه‌کلید استفاده کن.')}
             </Text>
           )}
-          {!chat.length && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>
-              {PROMPTS.map((p) => (
-                <Chip key={p} label={p} onPress={() => send(p)} />
-              ))}
-            </View>
-          )}
-          {chat.map((t) =>
-            t.role === 'user' ? (
-              <View
-                key={t.id}
-                style={{
-                  alignSelf: 'flex-start',
-                  maxWidth: '88%',
-                  backgroundColor: C.ink,
-                  borderRadius: 18,
-                  paddingVertical: 9,
-                  paddingHorizontal: 14,
-                }}
-              >
-                <Text style={{ color: '#fff', fontSize: 14, textAlign: 'left' }}>{t.text}</Text>
-              </View>
-            ) : (
-              <View key={t.id} style={{ backgroundColor: '#fff', borderRadius: 18, padding: 12, gap: 8 }}>
-                <Text style={{ fontSize: 14, textAlign: 'left' }}>{t.text}</Text>
-                {t.result?.ok &&
-                  t.result.looks.map((l) => (
-                    <LookCard key={l.id} look={l} byId={byId}>
-                      <Btn title="ویرایش و پرو" onPress={() => openStudio(l.ids, { occasion: l.occasion })} />
-                      {!l.ids.some((id) => id.startsWith('wish:') || !byId(id)) && (
-                        <>
-                          <Btn
-                            title={s.saved.some((a) => lookKey(a.ids) === lookKey(l.ids)) ? 'ذخیره شد' : 'ذخیره'}
-                            onPress={() => up((x) => saveLook(x, l))}
-                          />
-                          <Btn
-                            title={
-                              s.plan.some((a) => a.date === today() && lookKey(a.ids) === lookKey(l.ids))
-                                ? 'در تقویم'
-                                : 'برای امروز'
-                            }
-                            kind="ghost"
-                            onPress={() => up((x) => planLook(x, today(), l.ids, l.title))}
-                          />
-                          <Btn title="پوشیدم" kind="ghost" onPress={() => up((x) => markWorn(x, l.ids))} />
-                        </>
-                      )}
-                    </LookCard>
-                  ))}
-                {t.result?.ok && (
-                  <Text style={{ fontSize: 11.5, color: C.muted, textAlign: 'left' }}>
-                    {t.result.source === 'ai' ? 'هوش مصنوعی · شناسه‌ها بررسی شد' : 'قواعد محلی'}
-                  </Text>
-                )}
-              </View>
-            ),
-          )}
-          {busy && (
-            <View style={{ backgroundColor: '#fff', borderRadius: 18, padding: 14 }}>
-              <ActivityIndicator color={C.ink} />
-            </View>
-          )}
-        </ScrollView>
-        <View style={{ paddingHorizontal: 12, paddingBottom: 22, gap: 6 }}>
           {(lockIds.length > 0 || exIds.length > 0) && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {lockIds.map((id) => (
@@ -211,46 +251,68 @@ export default function Stylist() {
               ))}
             </ScrollView>
           )}
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: '#fff',
-              borderRadius: 26,
-              paddingHorizontal: 6,
-              paddingVertical: 4,
-            }}
-          >
-            <IconBtn n="closet" label="انتخاب لباس" onPress={() => setPicking(true)} />
-            <IconBtn n="image" label="عکس الهام" onPress={() => router.navigate('/discover')} />
+
+          <View style={[shadow, { backgroundColor: '#fff', borderRadius: 22, padding: 10, gap: 10 }]}>
             <TextInput
-              style={{ flex: 1, padding: 10, textAlign: 'right', fontSize: 15 }}
+              ref={input}
+              style={{
+                fontSize: 15,
+                fontFamily: dir === 'rtl' ? 'Vazir' : 'Inter',
+                height: 40,
+                paddingHorizontal: 3,
+                outlineWidth: 0,
+                textAlign: dir === 'rtl' ? 'right' : 'left',
+              }}
               value={text}
               onChangeText={setText}
-              placeholder={chat.length ? 'مثلاً: همین کت را نگه دار' : 'امروز کجا می‌روی؟'}
-              onSubmitEditing={() => send()}
+              placeholderTextColor={chat.length ? '#999' : '#111'}
+              placeholder={chat.length ? label('Ask Poosha…', 'از پوشا بپرس…') : prompt}
+              onSubmitEditing={() => send(text.trim() || prompt)}
               returnKeyType="send"
             />
-            <Pressable
-              accessibilityLabel="بفرست"
-              disabled={busy || !text.trim()}
-              onPress={() => send()}
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
-                backgroundColor: text.trim() ? C.ink : C.soft,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <View style={{ transform: [{ scaleX: -1 }] }}>
-                <Icon n="send" s={18} c={text.trim() ? '#fff' : C.muted} />
-              </View>
-            </Pressable>
+            <View style={[st.row, { gap: 7 }]}>
+              <IconBtn
+                n="image"
+                size={36}
+                bg={C.panel}
+                label={label('Inspiration photo', 'عکس الهام')}
+                onPress={() => router.push('/inspiration')}
+              />
+              <IconBtn
+                n="closet"
+                size={36}
+                bg={C.panel}
+                label={label('Pick items', 'انتخاب لباس')}
+                onPress={() => setPicking(true)}
+              />
+              <Pressable
+                onPress={() => show(!hint)}
+                style={{ flex: 1, height: 34, justifyContent: 'center', alignItems: 'center' }}
+              >
+                <Icon n="more" c="#999" s={19} />
+              </Pressable>
+              <IconBtn
+                n="mic"
+                size={36}
+                bg={C.panel}
+                label="Dictate"
+                onPress={() => {
+                  voiceHint(!voice);
+                  input.current?.focus();
+                }}
+              />
+              <Circle
+                size={36}
+                icon="send"
+                raised={false}
+                black
+                label={label('Send', 'بفرست')}
+                onPress={() => send(text.trim() || prompt)}
+              />
+            </View>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingView>{' '}
       {picking && (
         <Picker
           selected={lockIds.filter((id) => byId(id))}
@@ -262,6 +324,6 @@ export default function Stylist() {
           }}
         />
       )}
-    </SafeAreaView>
+    </LinearGradient>
   );
 }

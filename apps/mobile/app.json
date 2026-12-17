@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#f6f3ee",
+    "backgroundColor": "#ffffff",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.poosha",
@@ -20,7 +20,7 @@
     },
     "extra": {
       "supportsRTL": true,
-      "forcesRTL": true
+      "forcesRTL": false
     },
     "plugins": [
       "expo-router",
@@ -28,10 +28,14 @@
       "expo-font",
       "expo-image",
       [
+        "expo-media-library",
+        { "granularPermissions": ["photo"], "photosPermission": "Choose the photos you want to add to your closet." }
+      ],
+      [
         "expo-localization",
         {
           "supportsRTL": true,
-          "forcesRTL": true
+          "forcesRTL": false
         }
       ]
     ],

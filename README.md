@@ -2,6 +2,12 @@
 
 Persian-first, right-to-left digital wardrobe and personal stylist. Alta is the benchmark for interaction, feature coverage, and visual quality. Use Poosha branding and independently made or licensed assets. The current Expo app is in `apps/mobile/` with FastAPI in `apps/api/`. The standalone browser baseline remains in `poosha-app/`. See [AGENTS.md](AGENTS.md) for verification rules.
 
+## P5 · M2–M8 · Expo interface revision · 2026-12-17
+
+The Expo app now opens with English navigation. Choose **Profile → فارسی** for Persian RTL. Some secondary workflows and stylist responses remain in Persian. The floating dock opens Home, Closet, Discover and Profile. Use the separate plus button for intake. Looks, collections and trips are accessible from Profile.
+
+Verified on macOS with Expo SDK 58. Mobile type checking, 51 JavaScript tests and two API tests passed. Expo exported iOS, Android and web. Chrome at 440 × 956 exercised intake, outfit editing, wishlist conversion, a fixture catalog, manual fitting and Persian navigation. Physical-device behavior and model rendering remain unverified. Local photos, catalog and development data are excluded.
+
 ## P5 · M2–M8 · Expo journey redesign · 2026-12-17
 
 **Start here** — Open **Start Poosha.command** on macOS, or run `npm ci --ignore-scripts` followed by `npm run dev:mobile` from the root. Scan the QR with Expo Go for SDK 58, or press **w**. See the [launch guide, screens, journey checklist and verification record](docs/expo-journeys.md) for local API setup and remaining device checks.

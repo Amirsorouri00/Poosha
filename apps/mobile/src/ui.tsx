@@ -7,37 +7,62 @@ import { colorHex, type Garment, type Look } from '@poosha/core';
 import { icons, radius } from '@poosha/ui';
 
 export const C = {
-  bg: '#faf8f5',
+  bg: '#ffffff',
   card: '#fff',
-  ink: '#291f24',
-  muted: '#75676b',
-  line: '#e9e1df',
-  soft: '#f2ecea',
-  panel: '#fff',
-  accent: '#892f4b',
-  gold: '#956036',
-  danger: '#ad2929',
+  ink: '#080808',
+  muted: '#797979',
+  line: '#eaeaea',
+  soft: '#f2f2f2',
+  panel: '#f1f1f1',
+  accent: '#000000',
+  gold: '#76522b',
+  danger: '#bc4140',
   warn: '#974415',
-  aiBg: '#f9e9ee',
-  aiInk: '#892f4b',
-  sel: '#892f4b',
-  sheet: '#37232c',
+  aiBg: '#f1f1f1',
+  aiInk: '#161616',
+  sel: '#3154ef',
+  sheet: '#141414',
   ok: '#246548',
+};
+const extra: Record<string, string> = {
+  bag: 'M4 8h16l1 13H3z M9 9V6a3 3 0 016 0v3 M9 12q3 4 6 0',
+  closet: 'M8 3 2 6 3.5 11 7 10v11h10V10l3.5 1L22 6l-6-3a4 4 0 01-8 0Z',
+  sliders: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 4v4m10 2v4M9 16v4',
+  left: 'M15 5l-7 7 7 7',
+  right: 'm9 5 7 7-7 7',
+  moon: 'M20 14A9 9 0 1110 3q-2 12 10 11Z',
+  pin: 'M12 22S4 14 4 9a8 8 0 1116 0q0 5-8 13zM12 12a3 3 0 100-6 3 3 0 100 6',
+  mic: 'M9 6a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4',
+  gear: 'M10 2h4l1 3 2 1 3-.5 2 3.5-2 2v2l2 2-2 3.5-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5L2 15l2-2v-2L2 9l2-3.5 3 .5 2-1zM12 16a4 4 0 100-8 4 4 0 100 8Z',
+  refresh: 'M21 11a9 9 0 10-2 7M21 4v7h-7',
+  share: 'M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2',
 };
 export const tap = () => Haptics.selectionAsync().catch(() => {});
 
-export const Icon = ({ n, s = 22, c = C.ink, w = 1.6 }: { n: string; s?: number; c?: string; w?: number }) => (
+export const Icon = ({
+  n,
+  s = 22,
+  c = C.ink,
+  w = 1.6,
+  fill = 'none',
+}: {
+  n: string;
+  s?: number;
+  c?: string;
+  w?: number;
+  fill?: string;
+}) => (
   <Svg
     width={s}
     height={s}
     viewBox="0 0 24 24"
-    fill="none"
+    fill={fill}
     stroke={c}
     strokeWidth={w}
     strokeLinecap="round"
     strokeLinejoin="round"
   >
-    <Path d={icons[n]} />
+    <Path d={extra[n] ?? icons[n]} />
   </Svg>
 );
 
@@ -70,7 +95,12 @@ export function Pic({
   if (g.image)
     return (
       <View style={box}>
-        <Image source={{ uri: g.image }} style={{ width: '88%', height: '88%' }} contentFit="contain" transition={150} />
+        <Image
+          source={{ uri: g.image }}
+          style={{ width: '97%', height: '97%' }}
+          contentFit="contain"
+          transition={150}
+        />
       </View>
     );
   return (
@@ -121,7 +151,7 @@ export const Pill = ({
       }}
       style={({ pressed }) => [
         st.pill,
-        small && { minHeight: 40, height: undefined, paddingHorizontal: 12, paddingVertical: 8 },
+        small && { minHeight: 38, height: undefined, paddingHorizontal: 12, paddingVertical: 8 },
         kind === 'white' && { backgroundColor: '#fff' },
         kind === 'outline' && { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
         kind === 'ghostdark' && { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#ffffff66' },
@@ -130,7 +160,7 @@ export const Pill = ({
       ]}
     >
       {icon ? <Icon n={icon} s={small ? 16 : 18} c={fg} /> : null}
-      <Text style={{ color: fg, fontWeight: '600', fontSize: small ? 13 : 15, flexShrink: 1, textAlign: 'center' }}>
+      <Text style={{ color: fg, fontWeight: '500', fontSize: small ? 13 : 15, flexShrink: 1, textAlign: 'center' }}>
         {title}
       </Text>
     </Pressable>
@@ -169,7 +199,7 @@ export const IconBtn = ({
       backgroundColor: bg ?? (on ? C.soft : 'transparent'),
     }}
   >
-    <Icon n={n} s={20} c={c ?? C.ink} />
+    <Icon n={n} s={n === 'heart' ? 23 : 20} fill={on && n === 'heart' ? 'black' : 'none'} c={c ?? C.ink} />
   </Pressable>
 );
 export const Btn = ({
@@ -220,7 +250,7 @@ export const Chip = ({
     }}
     style={[st.chip, on && { backgroundColor: C.accent }]}
   >
-    <Text style={{ color: on ? '#fff' : C.ink, fontSize: 13.5 }}>
+    <Text style={{ color: on ? '#fff' : C.ink, fontSize: 13 }}>
       {label}
       {count ? <Text style={{ color: on ? '#ffffffb3' : C.muted, fontSize: 11 }}> {count}</Text> : null}
     </Text>
@@ -273,17 +303,24 @@ export const Screen = ({ children }: { children: React.ReactNode }) => (
 );
 
 export const st = StyleSheet.create({
-  h1: { fontSize: 26, fontWeight: '700', color: C.ink, textAlign: 'left' },
+  h1: { fontSize: 19, fontWeight: '700', color: C.ink, textAlign: 'left' },
   h3: { fontSize: 17, fontWeight: '700', color: C.ink, textAlign: 'left' },
   muted: { color: C.muted, textAlign: 'left' },
   cap: { fontSize: 12, color: C.muted, marginTop: 4, textAlign: 'center' },
   label: { color: C.muted, marginTop: 16, marginBottom: 6, textAlign: 'left' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  card: { borderRadius: 20, backgroundColor: C.card, padding: 16, marginVertical: 8 },
-  chip: { paddingVertical: 9, paddingHorizontal: 13, borderRadius: 999, backgroundColor: C.soft, marginEnd: 6 },
+  card: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card,
+    padding: 16,
+    marginVertical: 8,
+  },
+  chip: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 999, backgroundColor: C.soft, marginEnd: 6 },
   pill: {
-    height: 48,
+    height: 44,
     paddingHorizontal: 22,
     borderRadius: 999,
     backgroundColor: C.accent,

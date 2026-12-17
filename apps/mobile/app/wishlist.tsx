@@ -1,8 +1,10 @@
+import { Strip, Search, Circle, TitleBar, useFrame, center } from '../src/frame';
+import { Icon, st } from '../src/ui';
 // Wishlist on the phone: pieces you might buy, styled with your closet first. Prices only as typed; no alerts without a feed.
 import { useState } from 'react';
 import { Image, Linking, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../src/type';
-import { SafeAreaView } from 'react-native-safe-area-context';
+
 import { openStudio, shareText } from '../src/studio';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,7 +20,7 @@ import {
   type InventoryKind,
   type Occasion,
 } from '@poosha/core';
-import { PRICE_ALERTS, addWish, asGarment, buyWish, fitWithCloset, parsePrice, removeWish } from '@poosha/core/wish';
+import { addWish, asGarment, buyWish, fitWithCloset, parsePrice, removeWish } from '@poosha/core/wish';
 import { FlatLay } from '../src/shell';
 import { useStore } from '../src/store';
 import { photoData } from '../src/intake';
@@ -40,7 +42,7 @@ export function Wishlist({ embedded = false }: { embedded?: boolean }) {
   const { s, up, byId } = useStore();
   const list = (s.wishlist ?? []).filter(
     (w) =>
-      (!category || category === inventoryKind(w)) &&
+      (!category || category === 'all' || category === inventoryKind(w)) &&
       [w.name, w.brand, w.merchant, INVENTORY[inventoryKind(w)]].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
   if (sort) list.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
@@ -72,110 +74,183 @@ export function Wishlist({ embedded = false }: { embedded?: boolean }) {
     setUrl('');
     setImage(undefined);
   };
+
+  const { t, dir, top, kind } = useFrame(),
+    [search, show] = useState(false),
+    [selected, select] = useState<string[] | null>(null);
+  const recent = (s.recent ?? []).flatMap((id) => s.wishlist?.filter((w) => w.id === id) ?? []);
+  const view = (id: string) => {
+    ask('');
+    setOpen(id);
+    up((y) => ({ ...y, recent: [id, ...(y.recent ?? []).filter((a) => a !== id)].slice(0, 30) }));
+  };
+  const close = () => {
+    setOpen(null);
+    ask('');
+    setAdding(false);
+  };
+  const styleItem = (id: string) => {
+    close();
+    router.push({ pathname: '/style-wish', params: { id } });
+  };
   return (
-    <SafeAreaView edges={embedded ? [] : ['top']} style={{ flex: 1, backgroundColor: C.bg }}>
-      {!embedded && (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 8,
-            backgroundColor: '#fff',
-          }}
-        >
-          <IconBtn n="back" label="بازگشت" onPress={() => router.back()} />
-          <Text style={{ fontSize: 16, fontWeight: '600' }}>آرزوها</Text>
-          <View style={{ width: 40 }} />
-        </View>
-      )}
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 120 }}>
-        <Text style={{ color: C.muted, fontSize: 12.5, textAlign: 'left' }}>
-          قبل از خرید ببین با کمدت چند استایل می‌سازد. {PRICE_ALERTS.why}
-        </Text>
+    <View style={{ flex: 1, paddingTop: embedded ? 0 : top, direction: dir, backgroundColor: 'white' }}>
+      {!embedded && <TitleBar title={t('Wishlist', 'آرزوها')} />}
+      <ScrollView contentContainerStyle={{ paddingBottom: 140 }} keyboardShouldPersistTaps="handled">
         <Pill
-          title="افزودن به آرزوها"
+          style={{ margin: 16 }}
+          title={t('Add to Wishlist', 'افزودن به آرزوها')}
           icon="plus"
           onPress={() => {
             reset();
             setAdding(true);
           }}
         />
-        {s.recent?.length || s.viewed?.length ? (
-          <Pill kind="outline" small title="تازه دیده‌شده‌ها" onPress={() => router.push('/shops?tab=recent')} />
-        ) : null}
-        {!!s.wishlist?.length && (
-          <>
-            <TextInput value={q} onChangeText={setQ} placeholder="جستجو در آرزوها" style={input} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Chip label="کمترین قیمت" on={sort} onPress={() => setSort(!sort)} />
-              {Object.entries(INVENTORY).map(([k, v]) => (
-                <Chip key={k} label={v} on={category === k} onPress={() => setCategory(category === k ? '' : k)} />
+        {!!(recent.length || s.viewed?.length) && (
+          <View style={{ marginHorizontal: 16 }}>
+            <View style={[st.row, { justifyContent: 'space-between', marginVertical: 10 }]}>
+              <Text style={st.h3}>{t('Recently viewed', 'اخیر')}</Text>
+              <Text style={st.muted} onPress={() => router.push('/shops?tab=recent')}>
+                {t('See all', 'همه')}
+              </Text>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {recent.map((x) => (
+                <Pressable key={x.id} onPress={() => view(x.id)}>
+                  <Pic g={asGarment(x)} w={96} h={120} />
+                </Pressable>
+              ))}
+              {s.viewed?.map((x) => (
+                <Pressable key={x.shop + x.id} onPress={() => router.push('/shops?tab=recent')}>
+                  <Pic g={{ image: x.image }} w={96} h={120} />
+                </Pressable>
               ))}
             </ScrollView>
-          </>
-        )}
-        {list.length ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {list.map((x) => (
-              <Pressable
-                key={x.id}
-                onPress={() => {
-                  ask('');
-                  setOpen(x.id);
-                  up((y) => ({ ...y, recent: [x.id, ...(y.recent ?? []).filter((a) => a !== x.id)].slice(0, 30) }));
-                }}
-                style={{ width: '48%', padding: 8, backgroundColor: '#fff', borderRadius: 16 }}
-              >
-                <Pic g={asGarment(x)} w="100%" h={152} />
-                <Text numberOfLines={1} style={{ fontSize: 12, textAlign: 'center' }}>
-                  {x.name}
-                  {x.price ? ' · ' + fa(x.price.toLocaleString('en')) + ' تومان' : ''}
-                </Text>
-                <Pill small kind="outline" title="استایل" onPress={() => openStudio([asGarment(x).id])} />
-              </Pressable>
-            ))}
           </View>
-        ) : (
-          <Text style={{ color: C.muted, textAlign: 'left' }}>
-            {s.wishlist?.length ? 'موردی پیدا نشد.' : 'اولین آرزویت را اضافه کن یا به کشف برو.'}
+        )}
+        <View style={[st.row, { paddingHorizontal: 16, height: 58, gap: 6 }]}>
+          {search ? (
+            <Search value={q} autoFocus onChangeText={setQ} placeholder={t('Search wishlist', 'جستجو در آرزوها')} />
+          ) : (
+            <Pressable onPress={() => setSort(!sort)} style={{ flex: 1 }}>
+              <View style={st.row}>
+                <Text style={{ fontWeight: '500' }}>{sort ? t('Price', 'قیمت') : t('Newest', 'جدیدترین')}</Text>
+                <Icon n="chev" s={14} />
+              </View>
+              <Text style={{ fontSize: 12, color: '#999' }}>
+                {list.length} {t('items', 'لباس')}
+              </Text>
+            </Pressable>
+          )}
+          <IconBtn
+            n={search ? 'close' : 'search'}
+            size={34}
+            label="Search"
+            onPress={() => {
+              show(!search);
+              setQ('');
+            }}
+          />
+          <IconBtn n="sliders" size={34} label="Price" on={sort} onPress={() => setSort(!sort)} />
+          <Text onPress={() => select(selected ? null : [])}>
+            {selected ? t('Cancel', 'لغو') : t('Select', 'انتخاب')}
           </Text>
+        </View>
+        {!search && <Strip active={category} onPick={setCategory} />}
+        {selected && (
+          <Pill
+            style={{ margin: 12 }}
+            disabled={!selected.length}
+            title={t('Style selected', 'استایل')}
+            onPress={() => openStudio(selected.map((x) => 'wish:' + x))}
+          />
+        )}
+        {list.map((x) => (
+          <Pressable
+            key={x.id}
+            onPress={() =>
+              selected
+                ? select(selected.includes(x.id) ? selected.filter((a) => a !== x.id) : [...selected, x.id])
+                : view(x.id)
+            }
+            style={[
+              st.row,
+              {
+                marginHorizontal: 16,
+                marginBottom: 6,
+                gap: 12,
+                backgroundColor: selected?.includes(x.id) ? '#e5ecff' : 'white',
+              },
+            ]}
+          >
+            <Pic g={asGarment(x)} w={136} h={140} />
+            <View style={{ flex: 1, gap: 5 }}>
+              <Text style={{ fontWeight: '600' }}>{x.brand || kind(inventoryKind(x))}</Text>
+              <Text numberOfLines={2} style={{ color: '#777', fontSize: 12 }}>
+                {x.name}
+              </Text>
+              <Text style={{ fontSize: 12 }}>{x.price ? fa(x.price.toLocaleString('en')) + ' تومان' : ''}</Text>
+              <View style={[st.row, { marginTop: 8 }]}>
+                <Pill
+                  small
+                  style={{ backgroundColor: C.panel }}
+                  kind="white"
+                  icon="spark"
+                  title={t('Style', 'استایل')}
+                  onPress={() => styleItem(x.id)}
+                />
+                <IconBtn
+                  n="bag"
+                  bg={C.panel}
+                  size={36}
+                  label="Shop"
+                  onPress={() => (x.url ? Linking.openURL(x.url) : view(x.id))}
+                />
+              </View>
+            </View>
+          </Pressable>
+        ))}
+        {!list.length && (
+          <Text style={{ margin: 48, color: '#888', textAlign: 'center' }}>{t('No items yet', 'موردی پیدا نشد')}</Text>
         )}
       </ScrollView>
-      <Modal
-        visible={adding || !!w}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          setAdding(false);
-          setOpen(null);
-        }}
-      >
-        <Pressable
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,.35)' }}
-          onPress={() => {
-            setAdding(false);
-            setOpen(null);
-          }}
-        />
-        <View
-          style={{
-            backgroundColor: '#fff',
-            borderTopLeftRadius: 22,
-            borderTopRightRadius: 22,
-            padding: 18,
-            paddingBottom: 40,
-            maxHeight: '85%',
-          }}
-        >
+      <Modal visible={adding || !!w} transparent animationType="slide" onRequestClose={close}>
+        <View style={{ direction: dir, flex: 1, backgroundColor: 'white', paddingTop: top }}>
+          <View style={[st.row, { height: 58, paddingHorizontal: 16 }]}>
+            <Circle label="Back" icon="left" onPress={close} />
+            <View style={{ flex: 1 }} />
+            {w && !adding && (
+              <>
+                <IconBtn n="share" label="Share" onPress={() => shareText([w.name, w.url].filter(Boolean).join(' '))} />
+                <IconBtn
+                  n="pencil"
+                  label="Edit"
+                  onPress={() => {
+                    setEditing(w.id);
+                    setName(w.name);
+                    setBrand(w.brand ?? '');
+                    setCat(inventoryKind(w));
+                    setColor(w.color);
+                    setOcc(w.occasions);
+                    setPrice(w.price?.toString() ?? '');
+                    setUrl(w.url ?? '');
+                    setImage(w.image);
+                    setAdding(true);
+                  }}
+                />
+              </>
+            )}
+          </View>
           <ScrollView
             automaticallyAdjustKeyboardInsets
-            contentContainerStyle={{ gap: 10 }}
             keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: adding ? 16 : 0, paddingBottom: 60, gap: adding ? 10 : 0 }}
           >
             {adding ? (
               <>
-                <Text style={{ fontSize: 17, fontWeight: '700', textAlign: 'left' }}>تکه‌ی آرزو</Text>
+                <Text style={{ fontSize: 17, fontWeight: '700', textAlign: 'left' }}>
+                  {t('Add to Wishlist', 'تکه‌ی آرزو')}
+                </Text>
                 <Pressable
                   onPress={async () => {
                     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
@@ -185,14 +260,22 @@ export function Wishlist({ embedded = false }: { embedded?: boolean }) {
                   {image ? (
                     <Image source={{ uri: image }} style={{ width: 90, height: 90, borderRadius: 10 }} />
                   ) : (
-                    <Text style={{ textDecorationLine: 'underline', textAlign: 'left' }}>عکس (اختیاری)</Text>
+                    <Text style={{ textDecorationLine: 'underline', textAlign: 'left' }}>
+                      {t('Choose photo', 'عکس (اختیاری)')}
+                    </Text>
                   )}
                 </Pressable>
-                <TextInput value={name} onChangeText={setName} placeholder="نام" maxLength={60} style={input} />
-                <TextInput value={brand} onChangeText={setBrand} placeholder="برند" style={input} />
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder={t('Name', 'نام')}
+                  maxLength={60}
+                  style={input}
+                />
+                <TextInput value={brand} onChangeText={setBrand} placeholder={t('Brand', 'برند')} style={input} />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   {inventoryKinds.map((k) => (
-                    <Chip key={k} label={INVENTORY[k]} on={cat === k} onPress={() => setCat(k)} />
+                    <Chip key={k} label={kind(k)} on={cat === k} onPress={() => setCat(k)} />
                   ))}
                 </ScrollView>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -234,7 +317,7 @@ export function Wishlist({ embedded = false }: { embedded?: boolean }) {
                   <Text style={{ color: C.warn }}>این لینک قبلاً ذخیره شده است.</Text>
                 ) : null}
                 <Pill
-                  title="ذخیره"
+                  title={t('Save', 'ذخیره')}
                   disabled={
                     !okUrl ||
                     !occ.length ||
@@ -265,147 +348,151 @@ export function Wishlist({ embedded = false }: { embedded?: boolean }) {
               </>
             ) : w && fit ? (
               <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Pic g={asGarment(w)} w={118} h={155} radius={8} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontWeight: '700', textAlign: 'left' }}>
-                      {w.name} {w.brand}
-                    </Text>
-                    <Text style={{ color: C.muted, fontSize: 12, textAlign: 'left' }}>
-                      {INVENTORY[inventoryKind(w)]}
-                      {w.price
-                        ? ` · ${fa(w.price.toLocaleString('en'))} تومان ${w.note ? '' : '(وارد شده توسط تو)'}`
-                        : ''}
-                      {w.merchant ? ` · ${w.merchant}` : ''}
-                      {w.sample ? ' · فروشگاه نمونه' : ''}
-                    </Text>
-                    {w.note ? <Text style={{ color: C.muted, fontSize: 11, textAlign: 'left' }}>{w.note}</Text> : null}
-                  </View>
-                </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  <Pill
-                    small
-                    title="استایل و پرو"
-                    onPress={() => {
-                      setOpen(null);
-                      openStudio([asGarment(w).id]);
-                    }}
-                  />
-                  <Pill
-                    small
-                    kind="outline"
-                    title="هم‌رسانی"
-                    onPress={() => shareText([w.name, w.url].filter(Boolean).join(' '))}
-                  />
-                  <Pill
-                    small
-                    kind="outline"
-                    title="ویرایش"
-                    onPress={() => {
-                      setEditing(w.id);
-                      setName(w.name);
-                      setBrand(w.brand ?? '');
-                      setCat(inventoryKind(w));
-                      setColor(w.color);
-                      setOcc(w.occasions);
-                      setPrice(w.price?.toString() ?? '');
-                      setUrl(w.url ?? '');
-                      setImage(w.image);
-                      setAdding(true);
-                    }}
-                  />
-                </View>
-                {w.url && (
-                  <Text
-                    onPress={() => Linking.openURL(w.url!)}
-                    style={{ textDecorationLine: 'underline', textAlign: 'left' }}
-                  >
-                    صفحه‌ی محصول
-                  </Text>
-                )}
-                <Text style={{ textAlign: 'left' }}>
-                  {fit.looks.length
-                    ? `با ${fa(fit.pairs)} تکه از کمدت، ${fa(fit.looks.length)} استایل می‌سازد.`
-                    : 'با کمد فعلی‌ات استایل کاملی نمی‌سازد.'}
-                </Text>
-                {fit.similar.length > 0 && (
-                  <Text style={{ color: C.warn, fontSize: 12.5, textAlign: 'left' }}>
-                    مشابهش را داری: {fit.similar.map((g) => g.name).join('، ')}
-                  </Text>
-                )}
-                {fit.looks.map((l) => (
-                  <View key={l.ids.join()} style={{ backgroundColor: C.bg, padding: 8 }}>
-                    <Text style={{ fontSize: 13, fontWeight: '600', textAlign: 'left' }}>{l.title}</Text>
-                    <Pressable
+                <Pic g={asGarment(w)} w="100%" h={440} />
+                <View style={{ padding: 16, gap: 10 }}>
+                  <View style={[st.row, { marginBottom: 15 }]}>
+                    <Pill
+                      style={{ flex: 1, backgroundColor: C.panel, paddingHorizontal: 6 }}
+                      kind="white"
+                      icon="spark"
+                      title={t('Style this item', 'استایل این لباس')}
+                      onPress={() => styleItem(w.id)}
+                    />
+                    <Pill
+                      style={{ flex: 1, paddingHorizontal: 6 }}
+                      title={t('Shop', 'خرید')}
                       onPress={() => {
-                        setOpen(null);
-                        openStudio(l.ids, { occasion: l.occasion });
+                        if (w.url) Linking.openURL(w.url);
+                        else {
+                          close();
+                          router.push('/shops?category=' + w.category);
+                        }
                       }}
+                    />
+                  </View>
+                  {[
+                    [t('Brand', 'برند'), w.brand],
+                    [t('Name', 'نام'), w.name],
+                    [t('Category', 'دسته'), kind(inventoryKind(w))],
+                    [t('Price', 'قیمت'), w.price ? fa(w.price.toLocaleString('en')) + ' تومان' : '—'],
+                    ['URL', w.url],
+                  ].map(([k, v]) => (
+                    <View
+                      key={k}
+                      style={[
+                        st.row,
+                        { minHeight: 53, paddingHorizontal: 15, borderBottomWidth: 1, borderColor: '#efefef' },
+                      ]}
                     >
-                      <FlatLay ids={l.ids} byId={by} height={180} />
-                      <Text style={{ color: C.accent }}>شخصی‌سازی و پرو</Text>
+                      <Text style={{ color: '#999' }}>{k}</Text>
+                      <Text numberOfLines={2} style={{ flex: 1, textAlign: 'right', fontWeight: '500' }}>
+                        {v || '—'}
+                      </Text>
+                    </View>
+                  ))}
+                  <View style={st.row}>
+                    <Pill
+                      style={{ flex: 1, backgroundColor: C.soft }}
+                      kind="white"
+                      title={t('I own this', 'خریدم، به کمد ببر')}
+                      onPress={() => ask('buy')}
+                    />
+                    <Pressable
+                      style={[st.row, center, { flex: 1, height: 44, borderRadius: 24, backgroundColor: C.soft }]}
+                      onPress={() => ask('remove')}
+                    >
+                      <Icon n="trash" c={C.danger} s={16} />
+                      <Text style={{ color: C.danger }}>{t('Delete', 'حذف')}</Text>
                     </Pressable>
                   </View>
-                ))}
-                <Pill
-                  kind="outline"
-                  title="پرسش از استایلیست"
-                  onPress={() => {
-                    setOpen(null);
-                    router.navigate({ pathname: '/stylist', params: { lock: asGarment(w).id } });
-                  }}
-                />
-                <Pill
-                  kind="outline"
-                  title="مشابه‌ها در فروشگاه‌ها"
-                  onPress={() => {
-                    setOpen(null);
-                    router.push('/shops?tab=all&category=' + w.category);
-                  }}
-                />
-                {confirm ? (
-                  <>
-                    <Text>
-                      {confirm === 'buy'
-                        ? 'با تأیید، این لباس از آرزوها حذف و به کمد اضافه می‌شود.'
-                        : 'از آرزوها حذف شود؟'}
-                    </Text>
-                    <Pill
-                      title="تأیید"
-                      onPress={() => {
-                        up((x) => (confirm === 'buy' ? buyWish(x, w.id, uid()) : removeWish(x, w.id)));
-                        ask('');
-                        setOpen(null);
-                      }}
-                    />
-                    <Pill kind="outline" title="انصراف" onPress={() => ask('')} />
-                  </>
-                ) : (
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {!w.sample && (
-                      <Pill
-                        small
-                        title="خریدم، به کمد ببر"
+                  <Text style={[st.h3, { marginTop: 22 }]}>{t('Similar Suggestions', 'پیشنهادهای مشابه')}</Text>
+                  <Pill
+                    kind="outline"
+                    icon="sliders"
+                    title={t('Brand    ·    Price    ·    Sort', 'فیلترهای فروشگاه')}
+                    onPress={() => {
+                      close();
+                      router.push('/shops?category=' + w.category);
+                    }}
+                  />
+                  <View style={st.wrap}>
+                    {fit.similar.map((g) => (
+                      <Pressable
+                        key={g.id}
+                        style={{ width: '48%' }}
                         onPress={() => {
-                          ask('buy');
+                          close();
+                          router.push({ pathname: '/item', params: { id: g.id } });
                         }}
-                      />
-                    )}
-                    <Pill
-                      small
-                      kind="outline"
-                      title="حذف"
-                      onPress={() => {
-                        ask('remove');
-                      }}
-                    />
+                      >
+                        <Pic g={g} w="100%" h={210} />
+                        <Text>{g.name}</Text>
+                      </Pressable>
+                    ))}
                   </View>
-                )}
+                  {fit.looks.map((l) => (
+                    <Pressable
+                      key={l.id}
+                      onPress={() => {
+                        close();
+                        openStudio(l.ids);
+                      }}
+                    >
+                      <FlatLay ids={l.ids} byId={by} height={200} />
+                    </Pressable>
+                  ))}
+                  <Pill
+                    title={t('Ask Poosha', 'پرسش از استایلیست')}
+                    onPress={() => {
+                      close();
+                      router.navigate({ pathname: '/stylist', params: { lock: 'wish:' + w.id } });
+                    }}
+                  />
+                </View>
               </>
             ) : null}
           </ScrollView>
+          {confirm && w && (
+            <View style={{ position: 'absolute', inset: 0, backgroundColor: '#000a', justifyContent: 'flex-end' }}>
+              <Pressable style={{ flex: 1 }} onPress={() => ask('')} />
+              <View
+                style={{
+                  backgroundColor: 'white',
+                  borderTopLeftRadius: 40,
+                  borderTopRightRadius: 40,
+                  padding: 22,
+                  gap: 22,
+                }}
+              >
+                <Text style={{ textAlign: 'center', fontSize: 16, lineHeight: 24 }}>
+                  {confirm === 'buy'
+                    ? t(
+                        'By converting this item to owned, it will be removed from your wishlist.',
+                        'با تأیید، این لباس از آرزوها حذف و به کمد اضافه می‌شود.',
+                      )
+                    : t('Delete from your wishlist?', 'از آرزوها حذف شود؟')}
+                </Text>
+                <View style={st.row}>
+                  <Pill
+                    style={{ flex: 1, backgroundColor: C.panel }}
+                    kind="white"
+                    title={t('Cancel', 'انصراف')}
+                    onPress={() => ask('')}
+                  />
+                  <Pill
+                    style={{ flex: 1 }}
+                    title={confirm === 'buy' ? t('I own this', 'تأیید') : t('Delete', 'حذف')}
+                    onPress={() => {
+                      up((x) => (confirm === 'buy' ? buyWish(x, w.id, uid()) : removeWish(x, w.id)));
+                      close();
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          )}
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }

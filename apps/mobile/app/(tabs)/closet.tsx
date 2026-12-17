@@ -1,22 +1,14 @@
+import { Strip, Search, useFrame, center } from '../../src/frame';
 import { Wishlist } from '../wishlist';
 import { openStudio, confirmRemoval } from '../../src/studio';
 import { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Text } from '../../src/type';
-import { SafeAreaView } from 'react-native-safe-area-context';
+
 import { router } from 'expo-router';
-import {
-  INVENTORY,
-  inventoryKinds,
-  inventoryKind,
-  COLORS,
-  colorLabel,
-  fa,
-  removeGarment,
-  type InventoryKind,
-} from '@poosha/core';
+import { INVENTORY, inventoryKind, COLORS, colorLabel, fa, removeGarment, type InventoryKind } from '@poosha/core';
 import { useStore } from '../../src/store';
-import { C, Chip, Icon, IconBtn, Pic, Pill, st, tap } from '../../src/ui';
+import { C, Chip, Icon, IconBtn, Pic, Pill, st } from '../../src/ui';
 
 type Sort = 'new' | 'most' | 'least' | 'color';
 const SORTS: Record<Sort, string> = { new: 'جدیدترین', most: 'پرپوش‌ترین', least: 'کم‌پوش‌ترین', color: 'رنگ' };
@@ -31,6 +23,7 @@ export default function Closet() {
   const [q, setQ] = useState<string | null>(null);
   const [sel, setSel] = useState<string[] | null>(null);
   const [fav, setFav] = useState(false);
+  const { dir, t, top, kind } = useFrame();
   const w = s.wardrobe;
   const list = w
     .filter(
@@ -51,38 +44,31 @@ export default function Closet() {
             ? a.wearCount - b.wearCount
             : ORDER.indexOf(a.color) - ORDER.indexOf(b.color),
     );
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
-      <View style={{ flexDirection: 'row', paddingHorizontal: 16 }}>
-        {(
-          [
-            ['closet', 'کمد'],
-            ['wish', 'آرزوها'],
-          ] as const
-        ).map(([k, l]) => (
+    <View style={{ flex: 1, paddingTop: top, direction: dir }}>
+      <View style={{ flexDirection: 'row' }}>
+        {(['closet', 'wish'] as const).map((k, i) => (
           <Pressable
             key={k}
             onPress={() => {
-              tap();
               setSel(null);
               setTab(k);
             }}
-            style={{
-              flex: 1,
-              paddingVertical: 10,
-              borderBottomWidth: tab === k ? 2 : 1,
-              borderBottomColor: tab === k ? C.ink : C.line,
-            }}
+            style={[
+              center,
+              {
+                flex: 1,
+                height: 64,
+                borderBottomWidth: tab === k ? 2 : 1,
+                borderBottomColor: tab === k ? '#000' : C.line,
+              },
+            ]}
           >
             <Text
-              style={{
-                textAlign: 'center',
-                fontSize: 15,
-                fontWeight: tab === k ? '700' : '400',
-                color: tab === k ? C.ink : '#9a9a9a',
-              }}
+              style={{ fontSize: 18, fontWeight: tab === k ? '600' : '400', color: tab === k ? 'black' : '#454545' }}
             >
-              {l}
+              {i ? t('Wishlist', 'آرزوها') : t('Closet', 'کمد')}
             </Text>
           </Pressable>
         ))}
@@ -90,164 +76,120 @@ export default function Closet() {
       {tab === 'wish' ? (
         <Wishlist embedded />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-          <View style={{ padding: 16, paddingBottom: 0 }}>
-            <Pill title="افزودن به کمد" icon="plus" onPress={() => router.push('/add')} />
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 16,
-              paddingTop: 14,
-              paddingBottom: 6,
-              zIndex: 2,
-            }}
-          >
-            <View>
-              <Pressable
-                onPress={() => setSortOpen((o) => !o)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}
-              >
-                <Text style={{ fontWeight: '600', fontSize: 14.5 }}>{SORTS[sort]}</Text>
-                <Icon n="chev" s={16} />
-              </Pressable>
-              <Text style={{ fontSize: 12, color: C.muted, textAlign: 'left' }}>{fa(list.length)} لباس</Text>
-              {sortOpen && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 44,
-                    start: 0,
-                    backgroundColor: '#fff',
-                    borderRadius: 14,
-                    padding: 6,
-                    width: 170,
-                    shadowColor: '#000',
-                    shadowOpacity: 0.14,
-                    shadowRadius: 20,
-                    elevation: 8,
+        <ScrollView contentContainerStyle={{ paddingBottom: 178 }} keyboardShouldPersistTaps="handled">
+          {q === null ? (
+            <>
+              <View style={[st.row, { height: 59, paddingHorizontal: 16, paddingTop: 14, gap: 7 }]}>
+                <Pressable onPress={() => setSortOpen(!sortOpen)} style={{ flex: 1 }}>
+                  <View style={[st.row, { gap: 3 }]}>
+                    <Text style={{ fontSize: 14, fontWeight: '500' }}>
+                      {t({ new: 'Newest', most: 'Most worn', least: 'Least worn', color: 'Color' }[sort], SORTS[sort])}
+                    </Text>
+                    <Icon n="chev" s={14} />
+                  </View>
+                  <Text style={{ fontSize: 12, color: '#999' }}>
+                    {t(list.length + (list.length === 1 ? ' item' : ' items'), fa(list.length) + ' لباس')}
+                  </Text>
+                </Pressable>
+                <IconBtn
+                  n="search"
+                  label={t('Search closet', 'جستجو')}
+                  size={32}
+                  onPress={() => {
+                    setQ('');
+                    setCat('all');
+                    setFav(false);
                   }}
-                >
-                  {(Object.keys(SORTS) as Sort[]).map((k) => (
-                    <Pressable
+                />
+                <IconBtn
+                  n="sliders"
+                  label={t('Filters', 'فیلتر')}
+                  size={32}
+                  on={fav}
+                  onPress={() => setSortOpen(!sortOpen)}
+                />
+                <Text style={{ fontWeight: '500' }} onPress={() => setSel(sel ? null : [])}>
+                  {sel ? t('Cancel', 'لغو') : t('Select', 'انتخاب')}
+                </Text>
+              </View>
+              {sortOpen && (
+                <View style={[st.wrap, { paddingHorizontal: 16, paddingVertical: 6 }]}>
+                  {(Object.keys(SORTS) as Sort[]).map((k, i) => (
+                    <Chip
                       key={k}
+                      label={t(['Newest', 'Most worn', 'Least worn', 'Color'][i], SORTS[k])}
+                      on={sort === k}
                       onPress={() => {
                         setSort(k);
                         setSortOpen(false);
                       }}
-                      style={{ padding: 10, borderRadius: 10, backgroundColor: k === sort ? C.soft : 'transparent' }}
-                    >
-                      <Text style={{ textAlign: 'left' }}>{SORTS[k]}</Text>
-                    </Pressable>
+                    />
                   ))}
+                  <Chip label={t('Favorites', 'محبوب‌ها')} on={fav} onPress={() => setFav(!fav)} />
                 </View>
               )}
+              <Strip active={cat} onPick={setCat} />
+            </>
+          ) : (
+            <View style={[st.row, { padding: 16 }]}>
+              <Search autoFocus value={q} onChangeText={setQ} placeholder={t('Search your Closet', 'جستجو در کمد')} />
+              <IconBtn n="close" label="Close" bg={C.panel} onPress={() => setQ(null)} />
             </View>
-            <View style={{ flexDirection: 'row' }}>
-              <IconBtn n="heart" label="محبوب‌ها" on={fav} onPress={() => setFav(!fav)} />
-              <IconBtn n="search" label="جستجو" on={q !== null} onPress={() => setQ(q === null ? '' : null)} />
-              <IconBtn n="select" label="انتخاب" on={!!sel} onPress={() => setSel(sel ? null : [])} />
-            </View>
-          </View>
-          {q !== null && (
-            <TextInput
-              autoFocus
-              style={[st.input, { marginHorizontal: 16, marginBottom: 8 }]}
-              value={q}
-              onChangeText={setQ}
-              placeholder="جستجو با نام، رنگ یا برند…"
-            />
           )}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16 }}
-          >
-            <Chip label="همه" on={cat === 'all'} onPress={() => setCat('all')} />
-            {inventoryKinds.map((c) => {
-              const n = w.filter((g) => inventoryKind(g) === c).length;
-              return n ? (
-                <Chip
-                  key={c}
-                  label={INVENTORY[c]}
-                  count={fa(n)}
-                  on={cat === c}
-                  onPress={() => setCat(cat === c ? 'all' : c)}
-                />
-              ) : null;
-            })}
-          </ScrollView>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 10, paddingTop: 12, rowGap: 12 }}>
-            {list.map((g) => {
-              const on = sel?.includes(g.id);
-              return (
-                <Pressable
-                  key={g.id}
-                  style={{ width: '50%', paddingHorizontal: 6 }}
-                  onPress={() => {
-                    tap();
-                    if (sel) setSel(on ? sel.filter((x) => x !== g.id) : [...sel, g.id]);
-                    else router.push({ pathname: '/item', params: { id: g.id } });
-                  }}
-                >
-                  <Pic g={g} w="100%" h={140} radius={14} />
-                  {g.sample && (
-                    <Text
-                      style={{
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 2, paddingTop: 4 }}>
+            {list.map((g) => (
+              <Pressable
+                key={g.id}
+                style={{ width: '32.99%', paddingBottom: 18 }}
+                onLongPress={() => setSel([g.id])}
+                onPress={() =>
+                  sel
+                    ? setSel(sel.includes(g.id) ? sel.filter((a) => a !== g.id) : [...sel, g.id])
+                    : router.push({ pathname: '/item', params: { id: g.id } })
+                }
+              >
+                <Pic g={g} w="100%" h={166} />
+                {sel && (
+                  <View
+                    style={[
+                      center,
+                      {
                         position: 'absolute',
-                        top: 6,
+                        top: 8,
                         start: 8,
-                        fontSize: 10,
-                        backgroundColor: '#fff',
-                        paddingHorizontal: 6,
-                        borderRadius: 6,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      نمونه
-                    </Text>
-                  )}
-                  {sel && (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 6,
-                        end: 8,
-                        width: 20,
-                        height: 20,
-                        borderRadius: 10,
-                        borderWidth: 1.5,
-                        borderColor: on ? C.sel : '#fff',
-                        backgroundColor: on ? C.sel : '#00000026',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      {on && <Icon n="check" s={12} c="#fff" w={2.6} />}
-                    </View>
-                  )}
-                  <Text
-                    numberOfLines={1}
-                    style={{ fontSize: 14, fontWeight: '700', paddingTop: 6, paddingHorizontal: 4, textAlign: 'left' }}
+                        borderRadius: 12,
+                        width: 23,
+                        height: 23,
+                        backgroundColor: sel.includes(g.id) ? C.sel : '#ffffffcc',
+                        borderWidth: 1,
+                        borderColor: 'white',
+                      },
+                    ]}
                   >
-                    {g.brand || INVENTORY[inventoryKind(g)]}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={{ fontSize: 11, color: C.muted, paddingHorizontal: 4, textAlign: 'left' }}
-                  >
-                    {g.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                    {sel.includes(g.id) && <Icon n="check" s={14} c="white" />}
+                  </View>
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{ paddingHorizontal: 6, marginTop: 10, fontWeight: '600', fontSize: 13 }}
+                >
+                  {g.brand || kind(inventoryKind(g))}
+                </Text>
+                <Text style={{ paddingHorizontal: 6, color: '#838383', fontSize: 12, marginTop: 3 }} numberOfLines={1}>
+                  {g.name}
+                </Text>
+              </Pressable>
+            ))}
           </View>
           {!list.length && (
-            <Text style={[st.muted, { textAlign: 'center', margin: 40 }]}>
-              {w.length ? 'چیزی پیدا نشد.' : 'کمدت خالی است. از عکس‌هایت شروع کن؛ پوشا هر لباس را جدا و تمیز می‌کند.'}
-            </Text>
+            <View style={[center, { gap: 16, marginTop: 90 }]}>
+              <Text style={st.muted}>
+                {w.length ? t('No items found', 'چیزی پیدا نشد') : t('Your closet is empty', 'کمدت خالی است')}
+              </Text>
+              {!w.length && (
+                <Pill title={t('Add to Closet', 'افزودن به کمد')} icon="plus" onPress={() => router.push('/add')} />
+              )}
+            </View>
           )}
         </ScrollView>
       )}
@@ -267,14 +209,20 @@ export default function Closet() {
           }}
         >
           <Text style={{ color: '#fff', flex: 1, paddingStart: 10, textAlign: 'left' }}>
-            {fa(sel.length)} انتخاب شده
+            {t(sel.length + ' selected', fa(sel.length) + ' انتخاب شده')}
           </Text>
-          <Pill small kind="white" title="استایل" disabled={!sel.length} onPress={() => openStudio(sel)} />
+          <Pill
+            small
+            kind="white"
+            title={t('Style', 'استایل')}
+            disabled={!sel.length}
+            onPress={() => openStudio(sel)}
+          />
           <Pill
             small
             kind="white"
             icon="trash"
-            title="حذف"
+            title={t('Delete', 'حذف')}
             disabled={!sel.length}
             onPress={() =>
               confirmRemoval('لباس‌های انتخاب‌شده از کمد و استایل‌ها حذف شوند؟', () => {
@@ -283,9 +231,9 @@ export default function Closet() {
               })
             }
           />
-          <Pill small kind="ghostdark" title="لغو" onPress={() => setSel(null)} />
+          <Pill small kind="ghostdark" title={t('Cancel', 'لغو')} onPress={() => setSel(null)} />
         </View>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
