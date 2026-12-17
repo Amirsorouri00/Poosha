@@ -87,7 +87,7 @@ export function brandsOf(products: ShopProduct[]): Brand[] {
 }
 
 export const asWish = (p: ShopProduct): Omit<Wish, 'addedAt'> => ({
-  id: 'shop:' + p.shop + ':' + p.id, name: p.title.slice(0, 60), category: p.category, color: p.color, occasions: p.occasions, image: p.image,
+  brand:p.brand, id: 'shop:' + p.shop + ':' + p.id, name: p.title.slice(0, 60), category: p.category, color: p.color, occasions: p.occasions, image: p.image,
   url: p.url || undefined, price: p.priceFinal, merchant: `${p.shopLabel}${p.brand ? ' · ' + p.brand : ''}`, sample: p.sample,
   note: p.priceFinal && p.collectedAt ? `قیمت ${p.shopLabel} در ${p.collectedAt}؛ ممکن است تغییر کرده باشد.` : undefined,
 });

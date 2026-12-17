@@ -1,21 +1,61 @@
 // @poosha/api-client — typed client for the Poosha API, shared by web and mobile.
 // Handles session tokens (with refresh), media upload, offline-first sync and the AI stylist.
 import {
-  buildPrompt, parseModelLooks, seasonFor, styleRules, type StyleContext,
-  type Garment, type Look, type PlanEntry, type Profile, type State, type StyleRequest, type StyleResult,
+  buildPrompt,
+  parseModelLooks,
+  seasonFor,
+  styleRules,
+  type StyleContext,
+  type Garment,
+  type Look,
+  type PlanEntry,
+  type Profile,
+  type State,
+  type StyleRequest,
+  type StyleResult,
 } from '@poosha/core';
 import type { Card, LookSnap, Post, ProfileView } from '@poosha/core/social';
 import type { Brand, ShopProduct } from '@poosha/core/shop';
 
-export interface User { id: string; email: string | null; phone: string | null; name: string }
-export interface Session { access: string; refresh: string; expiresIn: number; user: User }
-export interface KV { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; remove(k: string): Promise<void> }
-export interface AiStatus { text: boolean; vision: boolean; model?: string; visionModel?: string }
-export interface Engine { id: string; label: string; hosted: boolean; model?: string }
-export interface Engines { read: Engine[]; clean: Engine[] }
+export interface User {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  name: string;
+}
+export interface Session {
+  access: string;
+  refresh: string;
+  expiresIn: number;
+  user: User;
+}
+export interface KV {
+  get(k: string): Promise<string | null>;
+  set(k: string, v: string): Promise<void>;
+  remove(k: string): Promise<void>;
+}
+export interface AiStatus {
+  text: boolean;
+  vision: boolean;
+  model?: string;
+  visionModel?: string;
+}
+export interface Engine {
+  id: string;
+  label: string;
+  hosted: boolean;
+  model?: string;
+}
+export interface Engines {
+  read: Engine[];
+  clean: Engine[];
+}
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 
 const SESSION = 'poosha.session';
@@ -23,18 +63,24 @@ const SESSION = 'poosha.session';
 export function createClient(baseUrl: string, kv: KV) {
   const base = baseUrl.replace(/\/$/, '');
   let session: Session | null = null;
-  let loaded = false;
+  let loading: Promise<void> | undefined;
   const listeners = new Set<(u: User | null) => void>();
   const emit = () => listeners.forEach((f) => f(session?.user ?? null));
 
   async function load() {
-    if (loaded) return;
-    loaded = true;
-    try { session = JSON.parse((await kv.get(SESSION)) || 'null'); } catch { session = null; }
+    return (loading ??= kv
+      .get(SESSION)
+      .then((v) => {
+        session = JSON.parse(v || 'null');
+      })
+      .catch(() => {
+        session = null;
+      }));
   }
   async function setSession(s: Session | null) {
     session = s;
-    if (s) await kv.set(SESSION, JSON.stringify(s)); else await kv.remove(SESSION);
+    if (s) await kv.set(SESSION, JSON.stringify(s));
+    else await kv.remove(SESSION);
     emit();
   }
   async function raw(path: string, init: RequestInit = {}, auth = true): Promise<Response> {
@@ -45,51 +91,111 @@ export function createClient(baseUrl: string, kv: KV) {
     return fetch(base + path, { ...init, headers });
   }
   async function call<T>(path: string, body?: unknown, init: RequestInit = {}, auth = true): Promise<T> {
-    const req = () => raw(path, { method: body === undefined ? init.method ?? 'GET' : 'POST', ...init, body: body === undefined ? init.body : JSON.stringify(body) }, auth);
+    const req = () =>
+      raw(
+        path,
+        {
+          method: body === undefined ? (init.method ?? 'GET') : 'POST',
+          ...init,
+          body: body === undefined ? init.body : JSON.stringify(body),
+        },
+        auth,
+      );
+    const owner = session?.user.id;
     let r = await req();
-    if (r.status === 401 && auth && session && (await refresh())) r = await req();
+    if (
+      r.status === 401 &&
+      auth &&
+      session &&
+      session.user.id === owner &&
+      (await refresh()) &&
+      session.user.id === owner
+    )
+      r = await req();
     if (!r.ok) {
       let msg = `HTTP ${r.status}`;
-      try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail; } catch { /* not JSON */ }
+      try {
+        const j = await r.json();
+        if (typeof j.detail === 'string') msg = j.detail;
+      } catch {
+        /* not JSON */
+      }
       throw new ApiError(r.status, msg);
     }
     return r.json() as Promise<T>;
   }
-  async function refresh(): Promise<boolean> {
+  let refreshing: Promise<boolean> | undefined;
+  function refresh() {
+    return (refreshing ??= rotate().finally(() => {
+      refreshing = undefined;
+    }));
+  }
+  async function rotate(): Promise<boolean> {
+    const original = session;
     if (!session) return false;
-    const r = await fetch(base + '/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: session.refresh }) });
-    if (!r.ok) { await setSession(null); return false; }
+    const r = await fetch(base + '/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: session.refresh }),
+    });
+    if (session !== original) return false;
+    if (!r.ok) {
+      await setSession(null);
+      return false;
+    }
     await setSession(await r.json());
     return true;
   }
 
   /** Uploads a data: URL (web) or file:// URI (React Native) and returns the hosted URL. */
-  async function uploadImage(src: string): Promise<string> {
+  async function uploadImage(src: string, check?: () => void): Promise<string> {
     const form = new FormData();
     const type = /^data:(image\/\w+)/.exec(src)?.[1] ?? 'image/jpeg';
     if (src.startsWith('data:')) form.append('file', await (await fetch(src)).blob(), 'photo.' + type.split('/')[1]);
     else form.append('file', { uri: src, name: 'photo.jpg', type } as unknown as Blob);
+    check?.();
     return (await call<{ url: string }>('/media', undefined, { method: 'POST', body: form })).url;
   }
 
   return {
     base,
-    async user() { await load(); return session?.user ?? null; },
-    onAuth(f: (u: User | null) => void) { listeners.add(f); return () => { listeners.delete(f); }; },
+    async user() {
+      await load();
+      return session?.user ?? null;
+    },
+    onAuth(f: (u: User | null) => void) {
+      listeners.add(f);
+      return () => {
+        listeners.delete(f);
+      };
+    },
     health: () => call<{ ok: boolean; dev: boolean }>('/health', undefined, {}, false),
     auth: {
-      requestOtp: (target: string) => call<{ sent: boolean; kind: 'email' | 'phone'; devCode?: string }>('/auth/otp/request', { target }, {}, false),
+      requestOtp: (target: string) =>
+        call<{ sent: boolean; kind: 'email' | 'phone'; devCode?: string }>('/auth/otp/request', { target }, {}, false),
       async verifyOtp(target: string, code: string) {
         const s = await call<Session & { created: boolean }>('/auth/otp/verify', { target, code }, {}, false);
         await setSession(s);
         return s;
       },
-      async google(idToken: string) { const s = await call<Session>('/auth/google', { idToken }, {}, false); await setSession(s); return s; },
+      async google(idToken: string) {
+        const s = await call<Session>('/auth/google', { idToken }, {}, false);
+        await setSession(s);
+        return s;
+      },
       async logout() {
-        if (session) await fetch(base + '/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: session.refresh }) }).catch(() => {});
+        if (session)
+          await fetch(base + '/auth/logout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh: session.refresh }),
+          }).catch(() => {});
         await setSession(null);
       },
-      deleteAccount: async () => { await call('/account', undefined, { method: 'DELETE' }); await setSession(null); },
+      deleteAccount: async () => {
+        await call('/account', undefined, { method: 'DELETE' });
+        await setSession(null);
+      },
     },
     uploadImage,
     /** Product-link import for the web (browsers cannot read shop pages). Signed-in only; the server refuses private addresses. */
@@ -107,7 +213,9 @@ export function createClient(baseUrl: string, kv: KV) {
           const res = await call<{ text: string }>('/ai/style', { prompt: buildPrompt(wardrobe, req, count) });
           const looks = parseModelLooks(res.text, wardrobe, req);
           if (looks.length) return { ok: true, source: 'ai', looks: looks.slice(0, count) };
-        } catch { /* fall back */ }
+        } catch {
+          /* fall back */
+        }
         return rules;
       },
       /** Only call after the user consented to sending this photo to their Poosha server. */
@@ -115,21 +223,78 @@ export function createClient(baseUrl: string, kv: KV) {
       /** Engines the server has keys for. Keys never reach the client. */
       engines: () => call<Engines>('/ai/engines', undefined, {}, false),
       /** consent must reflect the user's explicit yes for hosted engines; the server refuses without it. */
-      read: (image: string, engine: string, consent: boolean) => call<Partial<Garment> & { engine: string; model: string }>('/ai/read', { image, engine, consent }),
-      tryon: (person: string, garments: { image: string; kind: string }[], steps = 30) => call<{ image: string; ms: number; steps: number; device: string }>('/tryon', { person, garments, steps }),
+      read: (image: string, engine: string, consent: boolean) =>
+        call<Partial<Garment> & { engine: string; model: string }>('/ai/read', { image, engine, consent }),
+      tryon: (person: string, garments: { image: string; kind: string }[], steps = 30) =>
+        call<{ image: string; ms: number; steps: number; device: string }>('/tryon', { person, garments, steps }),
       tryonHealth: () => call<{ ready: boolean; device?: string; licence?: string }>('/tryon/health'),
-      pieces: (image: string, engine: string, consent: boolean) => call<{ pieces: { category: string; color: string }[]; engine: string; model: string }>('/ai/pieces', { image, engine, consent }),
-      clean: (image: string, engine: string, consent: boolean) => call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
+      pieces: (image: string, engine: string, consent: boolean) =>
+        call<{ pieces: { category: string; color: string }[]; engine: string; model: string }>('/ai/pieces', {
+          image,
+          engine,
+          consent,
+        }),
+      clean: (image: string, engine: string, consent: boolean) =>
+        call<{ image: string; engine: string; cutout: boolean }>('/ai/clean', { image, engine, consent }),
       /** Completes parts of a cut-out hidden by other clothes, on the laptop. filled=false when nothing was missing. */
-      fill: (image: string, category: string) => call<{ image: string; filled: boolean; engine: string; share: number }>('/ai/fill', { image, category }),
+      fill: (image: string, category: string) =>
+        call<{ image: string; filled: boolean; engine: string; share: number }>('/ai/fill', { image, category }),
     },
-    sync: (state: State, meta: SyncMeta) => syncState(state, meta, { call, upload: uploadImage }),
+    async sync(state: State, meta: SyncMeta) {
+      await load();
+      const owner = session?.user.id;
+      const check = () => {
+        if (!owner || session?.user.id !== owner) throw new Error('Account changed');
+      };
+      return syncState(state, meta, {
+        call: (path, body) => {
+          check();
+          return call(path, body);
+        },
+        upload: (src) => {
+          check();
+          return uploadImage(src, check);
+        },
+      });
+    },
     /** Shops and brands collected where robots.txt allows; prices as listed on the collection date. */
     shops: {
-      list: () => call<{ shops: { id: string; label: string; collectedAt: string; source: string; count: number }[] }>('/shops', undefined, {}, false),
-      brands: (shop?: string) => call<{ brands: (Brand & { categories: Record<string, number> })[] }>('/shops/brands' + (shop ? '?shop=' + shop : ''), undefined, {}, false),
-      products: (f: { shop?: string; brand?: string; category?: string; style?: string; q?: string; limit?: number; offset?: number } = {}) =>
-        call<{ total: number; products: ShopProduct[] }>('/shops/products?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])), undefined, {}, false),
+      list: () =>
+        call<{ shops: { id: string; label: string; collectedAt: string; source: string; count: number }[] }>(
+          '/shops',
+          undefined,
+          {},
+          false,
+        ),
+      brands: (shop?: string) =>
+        call<{ brands: (Brand & { categories: Record<string, number> })[] }>(
+          '/shops/brands' + (shop ? '?shop=' + shop : ''),
+          undefined,
+          {},
+          false,
+        ),
+      products: (
+        f: {
+          shop?: string;
+          brand?: string;
+          category?: string;
+          style?: string;
+          q?: string;
+          limit?: number;
+          offset?: number;
+        } = {},
+      ) =>
+        call<{ total: number; products: ShopProduct[] }>(
+          '/shops/products?' +
+            new URLSearchParams(
+              Object.entries(f)
+                .filter(([, v]) => v !== undefined && v !== '')
+                .map(([k, v]) => [k, String(v)]),
+            ),
+          undefined,
+          {},
+          false,
+        ),
     },
     /** Community. Nothing is shared until the user posts a look; profiles start private. */
     social: {
@@ -137,22 +302,34 @@ export function createClient(baseUrl: string, kv: KV) {
       updateMe: (p: Partial<Card & { bio: string }>) => call<Card & { bio: string }>('/social/me', p, { method: 'PUT' }),
       search: (q: string) => call<{ people: Card[] }>('/social/search?q=' + encodeURIComponent(q)),
       profile: (handle: string) => call<ProfileView>('/social/u/' + encodeURIComponent(handle)),
-      follow: (handle: string) => call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'POST' }),
-      unfollow: (handle: string) => call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
-      removeFollower: (handle: string) => call('/social/followers/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
+      follow: (handle: string) =>
+        call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'POST' }),
+      unfollow: (handle: string) =>
+        call<{ follow: string }>('/social/follow/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
+      removeFollower: (handle: string) =>
+        call('/social/followers/' + encodeURIComponent(handle), undefined, { method: 'DELETE' }),
       requests: () => call<{ requests: Card[] }>('/social/requests'),
-      answer: (handle: string, accept: boolean) => call('/social/requests/' + encodeURIComponent(handle) + (accept ? '/accept' : '/decline'), undefined, { method: 'POST' }),
+      answer: (handle: string, accept: boolean) =>
+        call('/social/requests/' + encodeURIComponent(handle) + (accept ? '/accept' : '/decline'), undefined, {
+          method: 'POST',
+        }),
       feed: (before?: number) => call<{ posts: Post[] }>('/social/feed' + (before ? '?before=' + before : '')),
       top: () => call<{ posts: Post[] }>('/social/top'),
       post: (id: string) => call<Post>('/social/posts/' + id),
-      share: (look: LookSnap, o: { caption?: string; place?: string; audience?: 'followers' | 'public'; restyleOf?: string }) => call<Post>('/social/posts', { look, ...o }),
+      share: (
+        look: LookSnap,
+        o: { caption?: string; place?: string; audience?: 'followers' | 'public'; restyleOf?: string },
+      ) => call<Post>('/social/posts', { look, ...o }),
       remove: (id: string) => call('/social/posts/' + id, undefined, { method: 'DELETE' }),
-      like: (id: string, on: boolean) => call<{ liked: boolean }>('/social/posts/' + id + '/like', undefined, { method: on ? 'POST' : 'DELETE' }),
+      like: (id: string, on: boolean) =>
+        call<{ liked: boolean }>('/social/posts/' + id + '/like', undefined, { method: on ? 'POST' : 'DELETE' }),
       comment: (id: string, text: string) => call<Post>('/social/posts/' + id + '/comments', { text }),
       deleteComment: (id: string) => call('/social/comments/' + id, undefined, { method: 'DELETE' }),
-      block: (handle: string, on: boolean) => call('/social/block/' + encodeURIComponent(handle), undefined, { method: on ? 'POST' : 'DELETE' }),
+      block: (handle: string, on: boolean) =>
+        call('/social/block/' + encodeURIComponent(handle), undefined, { method: on ? 'POST' : 'DELETE' }),
       blocks: () => call<{ people: Card[] }>('/social/blocks'),
-      report: (target: 'post' | 'comment' | 'user', id: string, reason = '') => call('/social/report', { target, id, reason }),
+      report: (target: 'post' | 'comment' | 'user', id: string, reason = '') =>
+        call('/social/report', { target, id, reason }),
       queue: () => call<{ posts: (Post & { reports: string[] })[] }>('/social/mod/queue'),
       verdict: (id: string, v: 'ok' | 'hidden') => call('/social/mod/' + id + '/' + v, undefined, { method: 'POST' }),
     },
@@ -161,11 +338,25 @@ export function createClient(baseUrl: string, kv: KV) {
 
 // ---------- offline-first sync ----------
 /** photos: garment id → the server copy of its local photo. The device keeps its own copy; only synced records carry the URL. */
-export interface SyncMeta { cursor: number; shadow: Record<string, string>; photos?: Record<string, { src: string; url: string }> }
+export interface SyncMeta {
+  cursor: number;
+  shadow: Record<string, string>;
+  photos?: Record<string, { src: string; url: string }>;
+}
 export const emptyMeta = (): SyncMeta => ({ cursor: 0, shadow: {} });
-type Kind = 'garment' | 'look' | 'plan' | 'profile';
-interface Rec { kind: Kind; id: string; data: unknown }
-interface Change { kind: Kind; id: string; data: unknown; deleted: boolean; updatedAt: number }
+type Kind = 'wish' | 'trip' | 'collection' | 'garment' | 'look' | 'plan' | 'profile';
+interface Rec {
+  kind: Kind;
+  id: string;
+  data: unknown;
+}
+interface Change {
+  kind: Kind;
+  id: string;
+  data: unknown;
+  deleted: boolean;
+  updatedAt: number;
+}
 const key = (k: string, id: string) => k + ':' + id;
 
 const LOCAL = /^(data:|file:|content:|ph:)/;
@@ -179,9 +370,19 @@ function forServer(g: Garment, photos: Photos): Garment {
 }
 function toRecords(s: State, photos: Photos = {}): Map<string, Rec> {
   const m = new Map<string, Rec>();
-  for (const g of s.wardrobe) if (!g.sample) m.set(key('garment', g.id), { kind: 'garment', id: g.id, data: forServer(g, photos) });
+  for (const g of s.wardrobe)
+    if (!g.sample) m.set(key('garment', g.id), { kind: 'garment', id: g.id, data: forServer(g, photos) });
   for (const l of s.saved) m.set(key('look', l.id), { kind: 'look', id: l.id, data: l });
   for (const p of s.plan) m.set(key('plan', p.id), { kind: 'plan', id: p.id, data: p });
+  for (const w of s.wishlist ?? [])
+    if (!w.sample) {
+      const uploaded = photos['wish:' + w.id];
+      const image =
+        w.image && LOCAL.test(w.image) ? (uploaded?.src === fingerprint(w.image) ? uploaded.url : undefined) : w.image;
+      m.set(key('wish', w.id), { kind: 'wish', id: w.id, data: { ...w, image } });
+    }
+  for (const t of s.trips ?? []) m.set(key('trip', t.id), { kind: 'trip', id: t.id, data: t });
+  for (const c of s.collections ?? []) m.set(key('collection', c.id), { kind: 'collection', id: c.id, data: c });
   m.set(key('profile', 'me'), { kind: 'profile', id: 'me', data: s.profile });
   return m;
 }
@@ -191,32 +392,61 @@ function merge<T extends { id: string }>(local: T[], incoming: Map<string, T | n
   return [...fresh, ...kept];
 }
 
-interface Transport { call: <T>(path: string, body?: unknown) => Promise<T>; upload: (src: string) => Promise<string> }
+interface Transport {
+  call: <T>(path: string, body?: unknown) => Promise<T>;
+  upload: (src: string) => Promise<string>;
+}
 
 /** Pushes local edits since the last sync, pulls remote ones, and returns the merged state. Last write wins per record. */
-export async function syncState(state: State, meta: SyncMeta, t: Transport): Promise<{ state: State; meta: SyncMeta; pushed: number; pulled: number }> {
+export async function syncState(
+  state: State,
+  meta: SyncMeta,
+  t: Transport,
+): Promise<{ state: State; meta: SyncMeta; pushed: number; pulled: number }> {
   // 1. Copy new local photos to the server so other devices can see them. This device keeps its own copy.
   let s = state;
   const photos: Photos = { ...(meta.photos ?? {}) };
-  for (const g of s.wardrobe) {
+  const media = [...s.wardrobe, ...(s.wishlist ?? []).map((w) => ({ ...w, id: 'wish:' + w.id }))];
+  for (const g of media) {
     if (g.sample || !g.image || !LOCAL.test(g.image)) continue;
     const fp = fingerprint(g.image);
     if (photos[g.id]?.src === fp) continue;
-    try { photos[g.id] = { src: fp, url: await t.upload(g.image) }; } catch { /* stays local; retried next sync */ }
+    try {
+      photos[g.id] = { src: fp, url: await t.upload(g.image) };
+    } catch {
+      /* stays local; retried next sync */
+    }
   }
-  for (const id of Object.keys(photos)) if (!s.wardrobe.some((g) => g.id === id)) delete photos[id];
+  for (const id of Object.keys(photos)) if (!media.some((g) => g.id === id)) delete photos[id];
   // 2. Diff against what the server last confirmed.
   const recs = toRecords(s, photos);
   const now = Date.now();
   const changes: Change[] = [];
-  for (const [k, r] of recs) { const j = JSON.stringify(r.data); if (meta.shadow[k] !== j) changes.push({ ...r, deleted: false, updatedAt: now }); }
-  for (const k of Object.keys(meta.shadow)) if (!recs.has(k)) { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; changes.push({ kind: kind as Kind, id, data: null, deleted: true, updatedAt: now }); }
+  for (const [k, r] of recs) {
+    const j = JSON.stringify(r.data);
+    if (meta.shadow[k] !== j) changes.push({ ...r, deleted: false, updatedAt: now });
+  }
+  for (const k of Object.keys(meta.shadow))
+    if (!recs.has(k)) {
+      const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+      changes.push({ kind: kind as Kind, id, data: null, deleted: true, updatedAt: now });
+    }
   // 3. Exchange.
   const res = await t.call<{ cursor: number; changes: Change[] }>('/sync', { since: meta.cursor, changes });
-  const byKind = { garment: new Map<string, Garment | null>(), look: new Map<string, Look | null>(), plan: new Map<string, PlanEntry | null>() };
+  const byKind = {
+    wish: new Map<string, NonNullable<State['wishlist']>[number] | null>(),
+    trip: new Map<string, NonNullable<State['trips']>[number] | null>(),
+    collection: new Map<string, NonNullable<State['collections']>[number] | null>(),
+    garment: new Map<string, Garment | null>(),
+    look: new Map<string, Look | null>(),
+    plan: new Map<string, PlanEntry | null>(),
+  };
   let profile: Profile | undefined;
   for (const c of res.changes) {
-    if (c.kind === 'profile') { if (!c.deleted && c.data) profile = c.data as Profile; continue; }
+    if (c.kind === 'profile') {
+      if (!c.deleted && c.data) profile = c.data as Profile;
+      continue;
+    }
     const m = byKind[c.kind] as Map<string, unknown> | undefined;
     m?.set(c.id, c.deleted ? null : c.data);
   }
@@ -227,8 +457,22 @@ export async function syncState(state: State, meta: SyncMeta, t: Transport): Pro
     const ours = photos[id] && photos[id].src === fingerprint(mine.image) && g.image === photos[id].url;
     if (ours || !g.image) byKind.garment.set(id, { ...g, image: mine.image });
   }
+  for (const [id, w] of byKind.wish) {
+    const mine = s.wishlist?.find((x) => x.id === id);
+    const uploaded = photos['wish:' + id];
+    if (
+      w &&
+      mine?.image &&
+      LOCAL.test(mine.image) &&
+      (!w.image || (uploaded?.src === fingerprint(mine.image) && uploaded.url === w.image))
+    )
+      byKind.wish.set(id, { ...w, image: mine.image });
+  }
   s = {
     ...s,
+    trips: merge(s.trips ?? [], byKind.trip),
+    collections: merge(s.collections ?? [], byKind.collection),
+    wishlist: merge(s.wishlist ?? [], byKind.wish),
     wardrobe: merge(s.wardrobe, byKind.garment),
     saved: merge(s.saved, byKind.look),
     plan: merge(s.plan, byKind.plan).sort((a, b) => a.date.localeCompare(b.date)),

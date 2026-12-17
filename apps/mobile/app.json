@@ -10,6 +10,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "app.poosha",
       "infoPlist": {
+        "NSMicrophoneUsageDescription": "برای ضبط ویدیوی اسکن کمد",
         "NSCameraUsageDescription": "برای عکس گرفتن از لباس‌ها",
         "NSPhotoLibraryUsageDescription": "برای انتخاب عکس لباس‌ها"
       }

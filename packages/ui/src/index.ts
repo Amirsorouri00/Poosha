@@ -8,6 +8,9 @@ export const color = {
 } as const;
 /** Line icons (24x24 paths) used by web and mobile. */
 export const icons: Record<string, string> = {
+  bell:'M5 10a7 7 0 0 1 14 0c0 5 2 6 2 7H3c0-1 2-2 2-7M10 20q2 3 4 0',
+  dress:'M9 3v3l-2 3 2 3-4 9h14l-4-9 2-3-2-3V3M9 6q3 4 6 0M9 12h6',
+  help:'M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M9 9a3 3 0 1 1 5 2l-2 2v1m0 3h.01',
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z', closet: 'M8 4 4 6v4h3v10h10V10h3V6l-4-2c-1 2-7 2-8 0z',
   stylist: 'M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
   discover: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',

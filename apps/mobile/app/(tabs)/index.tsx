@@ -1,135 +1,297 @@
-// Today (v3): today's look from the user's own closet as a product flat-lay with quick actions.
+// Today: today's look from the user's own closet as a product flat-lay with quick actions.
 import { useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '../../src/type';
 import { router } from 'expo-router';
-import { CATEGORIES, OCCASIONS, colorLabel, fa, markWorn, planLook, rateLook, saveLook, seasonFor, styleRules, today, unsaveLook, type Look, type Occasion, type WeatherNow } from '@poosha/core';
-import { cityCoords, fetchWeather } from '@poosha/core/weather';
+import {
+  OCCASIONS,
+  fa,
+  markWorn,
+  planLook,
+  rateLook,
+  saveLook,
+  seasonFor,
+  styleRules,
+  today,
+  unsaveLook,
+  type Occasion,
+  type WeatherNow,
+} from '@poosha/core';
+import { fetchWeather } from '@poosha/core/weather';
 import { FlatLay, Header } from '../../src/shell';
 import { useStore } from '../../src/store';
-import { C, Icon, Pic, Pill, tap } from '../../src/ui';
-
-const key = (ids: string[]) => [...ids].sort().join('|');
-const Circle = ({ n, label, on, onPress, text }: { n?: string; label: string; on?: boolean; onPress: () => void; text?: string }) => (
-  <Pressable accessibilityLabel={label} onPress={() => { tap(); onPress(); }} style={{ height: 54, minWidth: 54, paddingHorizontal: text ? 22 : 0, borderRadius: 27, backgroundColor: on ? C.ink : C.soft, alignItems: 'center', justifyContent: 'center' }}>
-    {text ? <Text style={{ fontSize: 15 }}>{text}</Text> : <Icon n={n!} s={20} c={on ? '#fff' : C.ink} />}
-  </Pressable>
-);
+import { C, Icon, Chip, IconBtn, Pill, st } from '../../src/ui';
 
 /** Today's weather for the profile city, cached for an hour; only after the user turned it on. */
-function useWeather(city: string, on: boolean): WeatherNow | null {
-  const [w, setW] = useState<WeatherNow | null>(null);
+function useWeather(city: string, on: boolean): WeatherNow | null | undefined {
+  const [w, setW] = useState<WeatherNow | null>();
   useEffect(() => {
-    setW(null);
+    setW(undefined);
     if (!on) return;
-    const k = 'poosha.weather', now = Date.now();
+    let active = true;
+    const k = 'poosha.weather',
+      now = Date.now();
     (async () => {
-      try { const c = JSON.parse((await AsyncStorage.getItem(k)) || 'null'); if (c && c.city === city && now - c.at < 3_600_000) { setW(c.w); return; } } catch { /* refetch */ }
+      try {
+        const c = JSON.parse((await AsyncStorage.getItem(k)) || 'null');
+        if (c && c.city === city && now - c.at < 3_600_000) {
+          if (active) setW(c.w);
+          return;
+        }
+      } catch {
+        /* refetch */
+      }
       const x = await fetchWeather(city);
-      setW(x);
+      if (active) setW(x);
       if (x) AsyncStorage.setItem(k, JSON.stringify({ city, at: now, w: x })).catch(() => {});
     })();
+    return () => {
+      active = false;
+    };
   }, [city, on]);
   return w;
 }
 
-export default function Today() {
-  const { s, up, byId } = useStore();
-  const [occ, setOcc] = useState<Occasion>(() => (new Date().getDay() === 5 ? 'cafe' : 'work'));
-  const [v, setV] = useState(0);
-  const [hidden, setHidden] = useState<string[]>([]);
-  const [sheet, setSheet] = useState<'details' | 'occ' | null>(null);
-  const planned = s.plan.find((p) => p.date === today());
-  const wxOn = !!s.profile.weather, city = s.profile.city;
-  const weather = useWeather(city, wxOn) ?? undefined;
-  const setWx = (v: boolean) => up((x) => ({ ...x, profile: { ...x.profile, weather: v } }));
-  const res = useMemo(() => styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 4, seasonFor(weather), { weather, taste: s.profile.taste }), [s.wardrobe, occ, weather, s.profile.taste]);
-  const looks = res.ok ? res.looks.filter((l) => !hidden.includes(key(l.ids))) : [];
-  const look: Look | null = planned ? { id: planned.id, ids: planned.ids, title: planned.title, occasion: occ, source: 'manual', createdAt: today() } : looks.length ? looks[v % looks.length] : null;
-  const saved = !!look && s.saved.some((l) => key(l.ids) === key(look.ids));
-  const isPlanned = !!look && !!planned && key(planned.ids) === key(look.ids);
+import { Row, openStudio } from '../../src/studio';
+import { lookKey } from '@poosha/core';
+import { client } from '../../src/store';
+import type { Post } from '@poosha/core/social';
+import Svg, { Path, Circle } from 'react-native-svg';
+
+function Welcome() {
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View
+      style={{
+        backgroundColor: '#492637',
+        borderRadius: 28,
+        padding: 22,
+        alignItems: 'center',
+        gap: 10,
+        overflow: 'hidden',
+      }}
+    >
+      <Svg width="100%" height={143} viewBox="0 0 300 145" fill="none" strokeLinecap="round">
+        <Circle cx="150" cy="90" r="85" fill="#613248" />
+        <Path d="M75 132V78a75 75 0 0 1 150 0v54M64 132h172" stroke="#af7181" strokeWidth="1.25" />
+        <Path d="M139 45a11 11 0 1 1 15 10q-4 2-4 9l62 32q8 6 0 9H88q-8-3 0-9l62-32" stroke="#f8d7b6" strokeWidth="4" />
+        <Path d="M111 84q14 2 31 16t29 7q-10 15-24 13t-34-18q-8-8-2-18" fill="#d88486" />
+        <Path
+          d="M230 26q0 17 17 17-17 0-17 17 0-17-17-17 17 0 17-17M57 71q0 11 11 11-11 0-11 11 0-11-11-11 11 0 11-11"
+          fill="#ffdeb4"
+        />
+      </Svg>
+      <Text style={{ color: '#fff', fontSize: 23, fontWeight: '700' }}>از کمد خودت شروع کن</Text>
+      <Text style={{ color: '#f4dce4', textAlign: 'center', lineHeight: 24 }}>
+        یک بالاتنه، یک شلوار و یک جفت کفش اضافه کن تا اولین استایلت را بچینیم.
+      </Text>
+      <Pill
+        kind="white"
+        title="افزودن اولین لباس"
+        icon="plus"
+        onPress={() => router.push('/add')}
+        style={{ marginTop: 8, alignSelf: 'stretch' }}
+      />
+    </View>
+  );
+}
+export default function Today() {
+  const { s, byId, up, user } = useStore(),
+    city = s.profile.city,
+    wx = !!s.profile.weather;
+  const weatherResult = useWeather(city, wx);
+  const weather = weatherResult ?? undefined;
+  const [occ, setOcc] = useState<Occasion>('daily'),
+    [index, setIndex] = useState(0),
+    [feed, setFeed] = useState<Post[]>([]);
+  useEffect(() => {
+    if (user)
+      client.social
+        .feed()
+        .then((r) => setFeed(r.posts.filter((p) => !p.mine).slice(0, 5)))
+        .catch(() => {});
+    else setFeed([]);
+  }, [user]);
+  const results = useMemo(
+    () =>
+      styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 6, seasonFor(weather), {
+        weather,
+        taste: s.profile.taste,
+      }),
+    [occ, s.wardrobe, s.profile.taste, weather],
+  );
+  const looks = results.ok ? results.looks : [],
+    l = looks[index % looks.length],
+    saved = l && s.saved.find((x) => lookKey(x.ids) === lookKey(l.ids));
+  const plans = s.plan.filter((p) => p.date === today());
+  const suggestions = useMemo(
+    () =>
+      (['work', 'cafe', 'party', 'gym', 'travel'] as Occasion[])
+        .filter((o) => o !== occ)
+        .flatMap((o) => {
+          const r = styleRules(s.wardrobe, { occasion: o, locked: [], excluded: [] }, 1, seasonFor(weather), {
+            weather,
+            taste: s.profile.taste,
+          });
+          return r.ok ? r.looks : [];
+        }),
+    [s.wardrobe, occ, weather, s.profile.taste],
+  );
+  return (
+    <View style={{ flex: 1 }}>
       <Header />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 130 }}>
-        <View style={{ backgroundColor: '#fff', padding: 18, flexDirection: 'row', justifyContent: 'space-between', marginBottom: 18 }}>
-          <Text style={{ fontSize: 15.5 }}>استایل‌های امروز</Text><Text style={{ fontSize: 14, color: C.muted }}>از کمد خودت</Text>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 120, gap: 16 }}>
+        <View style={st.row}>
+          <Text style={[st.h1, { flex: 1 }]} numberOfLines={1}>
+            {s.profile.name ? 'سلام، ' + s.profile.name : 'امروز چی بپوشم؟'}
+          </Text>
+          <IconBtn n="help" label="راهنما" onPress={() => router.push('/help')} />
         </View>
-        {cityCoords(city) ? <View style={{ backgroundColor: '#fff', padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -10, marginBottom: 18 }}>
-          {!wxOn ? <>
-            <Icon n="sun" s={22} /><Text style={{ flex: 1, fontSize: 13, textAlign: 'left' }}>لباس‌ها را با هوای امروز {city} هماهنگ کنم؟ فقط نام شهر به Open-Meteo فرستاده می‌شود.</Text>
-            <Pill small title="بله" onPress={() => setWx(true)} />
-          </> : !weather ? <><ActivityIndicator color={C.ink} /><Text style={{ color: C.muted, fontSize: 13 }}>هوای {city}…</Text></> : <>
-            <Text style={{ fontSize: 26, fontWeight: '600' }}>{fa(weather.tempC)}°</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 13.5, textAlign: 'left' }}>{city} · {weather.label}{weather.rain ? ' · احتمال باران' : ''}</Text>
-              <Text style={{ fontSize: 11.5, color: C.muted, textAlign: 'left' }}>بیشینه {fa(weather.hiC)}° · کمینه {fa(weather.loC)}° · حس {fa(weather.feelsC)}°</Text>
-            </View>
-            <Text onPress={() => setWx(false)} style={{ fontSize: 12.5, color: '#444', textDecorationLine: 'underline' }}>خاموش</Text>
-          </>}
-        </View> : null}
-        {look ? <>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
-            <Text style={{ fontSize: 24, fontWeight: '600' }}>{look.title}</Text><Text style={{ fontSize: 13.5, color: C.muted }}>{planned ? 'برنامه‌ی امروز' : OCCASIONS[occ].label}</Text>
+        <Pressable
+          onPress={() => router.navigate('/stylist')}
+          style={[st.row, { backgroundColor: '#f6e5e8', padding: 12, borderRadius: 18 }]}
+        >
+          <Icon n="stylist" c={C.accent} s={25} />
+          <Text style={{ flex: 1, color: C.accent, fontSize: 15 }}>از استایلیست پوشا بپرس…</Text>
+          <View style={{ transform: [{ scaleX: -1 }], backgroundColor: C.accent, borderRadius: 17, padding: 6 }}>
+            <Icon n="send" c="#fff" s={18} />
           </View>
-          <View style={{ backgroundColor: '#fff', padding: 12 }}>
-            <FlatLay ids={look.ids} byId={byId} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
-              {!planned && <Circle n="down" label="نپسندیدم" onPress={() => { setHidden((h) => [...h, key(look.ids)]); up((x) => rateLook(x, look.ids, -1)); }} />}
-              {!planned && <Circle n="up" label="پسندیدم" onPress={() => up((x) => rateLook(x, look.ids, 1))} />}
-              <View style={{ flex: 1 }} />
-              <Circle text="جزئیات" label="جزئیات" onPress={() => setSheet('details')} />
-              <Circle n="cal" label="برای امروز" on={isPlanned} onPress={() => !isPlanned && up((x) => planLook(x, today(), look.ids, look.title))} />
-              <Circle n="bookmark" label="ذخیره در لوک‌بوک" on={saved} onPress={() => up((x) => saved ? unsaveLook(x, x.saved.find((l) => key(l.ids) === key(look.ids))!.id) : saveLook(x, look))} />
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14 }}>
-            {!planned && looks.length > 1 && <Pressable onPress={() => { tap(); setV((x) => x + 1); }} style={{ height: 54, paddingHorizontal: 24, borderRadius: 27, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon n="swap" s={20} /><Text style={{ fontSize: 15 }}>استایل دیگر</Text></Pressable>}
-            <View style={{ flex: 1 }} />
-            <Text onPress={() => (planned ? router.navigate('/stylist') : setSheet('occ'))} style={{ fontSize: 15, color: '#444', textDecorationLine: 'underline' }}>برای یک موقعیت خاص</Text>
-          </View>
-          {!planned && looks.length > 1 && <>
-            <Text style={{ fontSize: 17, fontWeight: '700', marginTop: 24, marginBottom: 10, textAlign: 'left' }}>پیشنهادهای دیگر</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {looks.map((l, i) => i === v % looks.length ? null : (
-                <Pressable key={l.id} onPress={() => setV(i)} style={{ width: '48%', backgroundColor: '#fff', padding: 8 }}>
-                  <FlatLay ids={l.ids} byId={byId} height={180} /><Text style={{ fontSize: 13, fontWeight: '600', marginTop: 4, textAlign: 'left' }}>{l.title}</Text>
-                </Pressable>))}
-            </View>
-          </>}
-        </> : (
-          <View style={{ backgroundColor: '#fff', padding: 36, alignItems: 'center', gap: 12 }}>
-            <Text style={{ color: C.muted, textAlign: 'center' }}>{!res.ok ? res.reason : 'برای امروز ترکیبی نماند.'}</Text>
-            <Pill title={res.ok ? 'نمایش دوباره' : 'افزودن لباس'} onPress={() => (res.ok ? setHidden([]) : router.push('/add'))} />
-          </View>
+        </Pressable>
+        {feed.length > 0 && (
+          <ScrollView horizontal>
+            {feed.map((p) => (
+              <Chip
+                key={p.id}
+                label={p.by.name + ' · ' + p.look.title}
+                onPress={() => router.push({ pathname: '/post', params: { id: p.id } })}
+              />
+            ))}
+          </ScrollView>
         )}
+        {plans.map((p) => (
+          <Row
+            key={p.id}
+            icon="cal"
+            title={p.title}
+            body={p.worn ? 'امروز پوشیدی' : 'برای امروز برنامه‌ریزی شده'}
+            onPress={() => openStudio(p.ids, { plan: p.id, date: p.date })}
+          />
+        ))}
+        {!s.wardrobe.length ? (
+          <Welcome />
+        ) : (
+          <>
+            <View style={[st.row, { justifyContent: 'space-between' }]}>
+              <Text style={st.h3}>پیشنهاد امروز</Text>
+              <Pressable onPress={() => router.push('/me')} style={st.row}>
+                <Icon n="sun" s={19} />
+                <Text style={st.muted}>
+                  {weather
+                    ? city + ' · ' + fa(weather.tempC) + '° ' + weather.label
+                    : wx
+                      ? weatherResult === null
+                        ? 'هوا در دسترس نیست'
+                        : 'بررسی آب‌وهوا'
+                      : 'تنظیم آب‌وهوا'}
+                </Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {Object.entries(OCCASIONS).map(([k, o]) => (
+                <Chip
+                  key={k}
+                  label={o.label}
+                  on={occ === k}
+                  onPress={() => {
+                    setOcc(k as Occasion);
+                    setIndex(0);
+                  }}
+                />
+              ))}
+            </ScrollView>
+            {l ? (
+              <View style={[st.card, { marginVertical: 0, gap: 10 }]}>
+                <View style={st.row}>
+                  <Text style={[st.h3, { flex: 1 }]}>{l.title}</Text>
+                  <Text style={st.src}>قواعد محلی</Text>
+                  <IconBtn
+                    n="bookmark"
+                    label="ذخیره"
+                    on={!!saved}
+                    c={saved ? C.accent : C.ink}
+                    onPress={() => up((x) => (saved ? unsaveLook(x, saved.id) : saveLook(x, l)))}
+                  />
+                </View>
+                <Pressable onPress={() => openStudio(l.ids, { occasion: occ })}>
+                  <FlatLay ids={l.ids} byId={byId} height={260} />
+                </Pressable>
+                <Text style={st.muted}>{l.reason}</Text>
+                <View style={st.row}>
+                  <IconBtn n="up" label="پسندیدم" onPress={() => up((x) => rateLook(x, l.ids, 1))} />
+                  <IconBtn n="down" label="نپسندیدم" onPress={() => up((x) => rateLook(x, l.ids, -1))} />
+                  <IconBtn n="cal" label="برای امروز" onPress={() => up((x) => planLook(x, today(), l.ids, l.title))} />
+                  <View style={{ flex: 1 }} />
+                  {looks.length > 1 && <IconBtn n="swap" label="ترکیب بعدی" onPress={() => setIndex(index + 1)} />}
+                  <Pill small title="ویرایش و پرو" onPress={() => openStudio(l.ids, { occasion: occ })} />
+                </View>
+                <Pill small kind="outline" title="امروز پوشیدم" onPress={() => up((x) => markWorn(x, l.ids))} />
+              </View>
+            ) : (
+              <View style={[st.card, { gap: 12 }]}>
+                <Text style={st.h3}>کمدت را کامل کن</Text>
+                <Text style={st.muted}>{!results.ok ? results.reason : 'ترکیبی باقی نماند.'}</Text>
+                <Pill title="افزودن لباس" onPress={() => router.push('/add')} />
+                {!!s.profile.taste?.hidden.length && (
+                  <Pill
+                    kind="outline"
+                    title="نمایش دوباره پیشنهادهای پنهان"
+                    onPress={() =>
+                      up((x) => ({ ...x, profile: { ...x.profile, taste: { ...x.profile.taste!, hidden: [] } } }))
+                    }
+                  />
+                )}
+              </View>
+            )}
+            {suggestions.length > 0 && (
+              <>
+                <Text style={st.h3}>برای موقعیت‌های دیگر</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  {suggestions.map((a) => (
+                    <Pressable
+                      key={a.occasion}
+                      style={{ width: 178, padding: 10, backgroundColor: C.card, borderRadius: 18 }}
+                      onPress={() => openStudio(a.ids, { occasion: a.occasion })}
+                    >
+                      <FlatLay ids={a.ids} byId={byId} height={168} />
+                      <Text style={st.h3}>{OCCASIONS[a.occasion].label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            )}
+          </>
+        )}
+        {!s.profile.onboarded && (
+          <Row
+            icon="me"
+            title="سبک خودت را انتخاب کن"
+            body="نام، شهر و سلیقه‌ات را به پوشا بگو"
+            onPress={() => router.push('/me')}
+          />
+        )}
+        <Row
+          icon="image"
+          title="از روی عکس استایل بساز"
+          body="لباس‌های مشابه را در کمدت پیدا کن"
+          onPress={() => router.navigate('/discover')}
+        />
+        <Row
+          icon="cal"
+          title="برنامه‌ریزی سفر"
+          body="از برنامه روزانه تا فهرست چمدان"
+          onPress={() => router.push('/trip-new')}
+        />
       </ScrollView>
-      <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
-        <Pressable style={{ flex: 1, backgroundColor: '#00000055' }} onPress={() => setSheet(null)} />
-        <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 36 }}>
-          {sheet === 'details' && look && <>
-            <Text style={{ fontSize: 19, fontWeight: '700', textAlign: 'left', marginBottom: 6 }}>{look.title}</Text>
-            {look.ids.map((id) => { const g = byId(id); return g ? (
-              <View key={id} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }}>
-                <Pic g={g} w={56} h={66} bg={C.soft} /><View style={{ flex: 1 }}><Text style={{ fontWeight: '600', textAlign: 'left' }}>{g.name}</Text><Text style={{ fontSize: 12, color: C.muted, textAlign: 'left' }}>{CATEGORIES[g.category]} · {colorLabel(g.color)}{g.wearCount ? ` · ${fa(g.wearCount)} بار پوشیده` : ''}</Text></View>
-              </View>) : null; })}
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-              <Pill title="امروز پوشیدمش" style={{ flex: 1 }} onPress={() => { up((x) => markWorn(x, look.ids)); setSheet(null); }} />
-              <Pill title="استایلیست" icon="spark" kind="outline" onPress={() => { setSheet(null); router.navigate('/stylist'); }} />
-            </View>
-          </>}
-          {sheet === 'occ' && <>
-            <Text style={{ fontSize: 19, fontWeight: '700', textAlign: 'left', marginBottom: 10 }}>امروز کجا می‌روی؟</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {(Object.keys(OCCASIONS) as Occasion[]).map((o) => (
-                <Pressable key={o} onPress={() => { setOcc(o); setV(0); setHidden([]); setSheet(null); }} style={{ width: '48.5%', padding: 14, backgroundColor: o === occ ? C.ink : C.soft }}>
-                  <Text style={{ fontWeight: '700', color: o === occ ? '#fff' : C.ink, textAlign: 'left' }}>{OCCASIONS[o].label}</Text>
-                  <Text style={{ fontSize: 12, color: o === occ ? '#ffffffb3' : C.muted, textAlign: 'left' }}>{OCCASIONS[o].title}</Text>
-                </Pressable>))}
-            </View>
-          </>}
-        </View>
-      </Modal>
     </View>
   );
 }

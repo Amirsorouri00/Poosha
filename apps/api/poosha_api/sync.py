@@ -2,7 +2,7 @@
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
@@ -16,36 +16,45 @@ Kind = Literal["garment", "look", "plan", "profile", "collection", "trip", "wish
 
 class Change(BaseModel):
     kind: Kind
-    id: str = Field(max_length=64)
+    id: str = Field(min_length=1, max_length=64)
     data: dict | None = None
     deleted: bool = False
-    updatedAt: float
+    updatedAt: float = Field(ge=0, allow_inf_nan=False)
 
 
 class SyncBody(BaseModel):
-    since: float = 0
+    since: float = Field(default=0, ge=0, allow_inf_nan=False)
     changes: list[Change] = Field(default_factory=list, max_length=2000)
 
 
 @router.post("/sync")
 def sync(body: SyncBody, uid: str = Depends(current_user)):
+    seen = set()
+    for c in body.changes:
+        if (c.kind, c.id) in seen:
+            raise HTTPException(422, "Duplicate record")
+        seen.add((c.kind, c.id))
+        if not c.deleted and (c.data is None or c.data.get("id", c.id) != c.id):
+            raise HTTPException(422, "Invalid record")
     with Session() as s:
+        # Serialize exchanges for a given account on Postgres.
+        s.scalar(select(User).where(User.id == uid).with_for_update())
         cursor = time.time()
+        conflicts = []
         for c in body.changes:
             row = s.get(Item, (uid, c.kind, c.id))
             if row and row.client_updated > c.updatedAt:
-                continue  # server copy is newer; client receives it in the pull below
+                conflicts.append(row)
+                continue
             if not row:
                 row = Item(user_id=uid, kind=c.kind, id=c.id)
                 s.add(row)
             row.data, row.deleted, row.client_updated, row.server_seq = (None if c.deleted else c.data), c.deleted, c.updatedAt, cursor
         s.commit()
-        pushed = {(c.kind, c.id) for c in body.changes}
         rows = s.scalars(select(Item).where(Item.user_id == uid, Item.server_seq > body.since)).all()
         out = [
             {"kind": r.kind, "id": r.id, "data": r.data, "deleted": r.deleted, "updatedAt": r.client_updated}
-            for r in rows
-            if (r.kind, r.id) not in pushed or r.server_seq < cursor  # don't echo what was just accepted
+            for r in [*conflicts, *(r for r in rows if (r.kind, r.id) not in seen)]
         ]
     return {"cursor": cursor, "changes": out}
 

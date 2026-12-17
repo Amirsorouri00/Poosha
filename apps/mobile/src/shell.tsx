@@ -1,49 +1,122 @@
-// v3 shell for the phone: date + wordmark + avatar header, product flat-lay, and the floating black dock.
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { faDate, today, type Garment } from '@poosha/core';
-import { tabs } from '@poosha/ui';
 import { useStore } from './store';
-import { C, Icon, Orb, Pic, tap } from './ui';
+import { C, Icon, IconBtn, Pic, tap, st } from './ui';
+import { Text } from './type';
 
 export function Header() {
-  const { s } = useStore();
-  const insets = useSafeAreaInsets();
-  const d = today();
+  const { s } = useStore(),
+    insets = useSafeAreaInsets();
   return (
-    <View style={{ backgroundColor: '#fff', paddingTop: insets.top + 10, paddingBottom: 12, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Pressable accessibilityLabel="تقویم" onPress={() => { tap(); router.push('/plan'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 92 }}>
-        <Icon n="cal" s={25} w={1.5} />
-        <Text style={{ fontSize: 26, fontWeight: '500' }}>{faDate(d, { day: 'numeric' })}</Text>
-        <View><Text style={{ fontSize: 11, color: C.muted, textAlign: 'left' }}>امروز</Text><Text style={{ fontSize: 11, color: C.muted, textAlign: 'left' }}>{faDate(d, { month: 'long' })}</Text></View>
+    <View
+      style={[st.row, { paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bg }]}
+    >
+      <Pressable
+        onPress={() => router.push('/me')}
+        accessibilityLabel="نمایه"
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: 24,
+          backgroundColor: C.soft,
+          justifyContent: 'center',
+          alignItems: 'center',
+        }}
+      >
+        {s.portrait ? (
+          <Image source={{ uri: s.portrait }} style={{ width: 42, height: 42, borderRadius: 22 }} />
+        ) : (
+          <Icon n="me" />
+        )}
       </Pressable>
-      <View style={{ alignItems: 'center' }} accessibilityLabel="پوشا">
-        <Text style={{ fontSize: 32, fontWeight: '900', letterSpacing: -1, lineHeight: 36 }}>پوشا</Text>
-        <Text style={{ fontSize: 9.5, letterSpacing: 4, color: '#333', marginTop: -2 }}>POOSHA</Text>
+      <IconBtn n="bell" label="اعلان‌ها" onPress={() => router.push('/activity')} />
+      <View style={{ flex: 1, alignItems: 'center' }}>
+        <Text style={{ fontWeight: '900', fontSize: 29, lineHeight: 40, color: C.accent }}>پوشا</Text>
       </View>
-      <Pressable accessibilityLabel="نمایه" onPress={() => { tap(); router.push('/me'); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: '#e9e9e7', alignItems: 'center', justifyContent: 'center', marginStart: 40 }}>
-        <Text style={{ fontSize: 19, fontWeight: '500' }}>{(s.profile.name || 'پ')[0]}</Text>
+      <Pressable
+        accessibilityLabel="تقویم"
+        onPress={() => router.push('/plan')}
+        style={[st.row, { width: 90, justifyContent: 'flex-end' }]}
+      >
+        <View>
+          <Text style={{ fontSize: 11, color: C.muted }}>{faDate(today(), { weekday: 'long' })}</Text>
+          <Text style={{ fontSize: 13, fontWeight: '700' }}>{faDate(today(), { day: 'numeric', month: 'short' })}</Text>
+        </View>
+        <Icon n="cal" s={21} />
       </Pressable>
     </View>
   );
 }
 
-const ROUTE: Record<string, string> = { today: 'index', discover: 'discover', stylist: 'stylist', closet: 'closet', lookbook: 'lookbook' };
-
-/** Floating black dock with the stylist orb in the middle; replaces the default tab bar. */
-type DockProps = { state: { index: number; routes: { name: string; key: string }[] }; navigateToTab: (routeKey: string) => void };
+const nav = [
+  ['index', 'امروز', 'home'],
+  ['closet', 'کمد', 'closet'],
+  ['add', 'افزودن', 'plus'],
+  ['discover', 'کشف', 'discover'],
+  ['lookbook', 'دفتر من', 'bookmark'],
+];
+type DockProps = {
+  state: { index: number; routes: { name: string; key: string }[] };
+  navigateToTab: (routeKey: string) => void;
+};
 export function Dock({ state, navigateToTab }: DockProps) {
-  const insets = useSafeAreaInsets();
-  const current = state.routes[state.index]?.name;
+  const { bottom } = useSafeAreaInsets(),
+    current = state.routes[state.index]?.name;
+  if (current === 'stylist') return null;
   return (
-    <View style={{ position: 'absolute', left: 10, right: 10, bottom: Math.max(insets.bottom, 10) + 2, height: 80, borderRadius: 40, backgroundColor: C.dock, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 12 }}>
-      {tabs.map((t) => {
-        const on = current === ROUTE[t.key];
+    <View
+      style={{
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        paddingBottom: Math.max(bottom, 10),
+        paddingTop: 9,
+        flexDirection: 'row',
+        backgroundColor: '#fff',
+        borderTopColor: C.line,
+        borderTopWidth: 1,
+      }}
+    >
+      {nav.map(([key, label, icon]) => {
+        const active = current === key,
+          add = key === 'add',
+          color = active ? C.accent : C.muted;
         return (
-          <Pressable key={t.key} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} onPress={() => { tap(); const r = state.routes.find((x) => x.name === ROUTE[t.key]); if (r) navigateToTab(r.key); }} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-            {t.icon === 'orb' ? <View style={{ marginTop: -6 }}><Orb on={on} /></View> : <Icon n={t.icon} s={24} c={on ? '#fff' : C.dockMuted} w={on ? 2 : 1.5} />}
-            <Text style={{ fontSize: 11, color: on ? '#fff' : C.dockMuted, fontWeight: on ? '700' : '400' }}>{t.label}</Text>
+          <Pressable
+            key={key}
+            accessibilityRole={add ? 'button' : 'tab'}
+            accessibilityLabel={label}
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              tap();
+              if (add) return router.push('/add');
+              const r = state.routes.find((x) => x.name === key);
+              if (r) navigateToTab(r.key);
+            }}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 }}
+          >
+            {add ? (
+              <View
+                style={{
+                  width: 50,
+                  height: 50,
+                  borderRadius: 19,
+                  backgroundColor: C.accent,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+              >
+                <Icon n="plus" c="#fff" s={28} />
+              </View>
+            ) : (
+              <>
+                <Icon n={icon} c={color} w={active ? 2.1 : 1.55} s={23} />
+                <Text style={{ color, fontSize: 12, fontWeight: active ? '700' : '400' }}>{label}</Text>
+              </>
+            )}
           </Pressable>
         );
       })}
@@ -52,15 +125,30 @@ export function Dock({ state, navigateToTab }: DockProps) {
 }
 
 const BIG = new Set(['top', 'dress', 'bottom']);
-/** Product flat-lay: tops, dresses and bottoms large on one side; layers, shoes, bags and accessories on the other. */
-export function FlatLay({ ids, byId, height = 520 }: { ids: string[]; byId: (id: string) => Garment | undefined; height?: number }) {
+export function FlatLay({
+  ids,
+  byId,
+  height = 320,
+}: {
+  ids: string[];
+  byId: (id: string) => Garment | undefined;
+  height?: number;
+}) {
   const gs = ids.map(byId).filter(Boolean) as Garment[];
   const cols = [gs.filter((g) => BIG.has(g.category)), gs.filter((g) => !BIG.has(g.category))].filter((c) => c.length);
+  if (!gs.length)
+    return (
+      <View style={{ height, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={st.muted}>لباسی انتخاب نشده</Text>
+      </View>
+    );
   return (
-    <View style={{ flexDirection: 'row', gap: 8, height }}>
+    <View style={{ flexDirection: 'row', gap: 6, height }}>
       {cols.map((col, i) => (
-        <View key={i} style={{ flex: i === 0 && BIG.has(col[0].category) ? 1.15 : 1, justifyContent: 'center', gap: 6 }}>
-          {col.map((g) => <Pic key={g.id} g={g} w="100%" h={Math.min(i === 0 ? 270 : 180, (height - 6 * col.length) / col.length)} bg="transparent" />)}
+        <View key={i} style={{ flex: i === 0 ? 1.12 : 1, justifyContent: 'center', gap: 5 }}>
+          {col.map((g) => (
+            <Pic key={g.id} g={g} w="100%" h={Math.max(16, (height - 5 * col.length) / col.length)} bg="transparent" />
+          ))}
         </View>
       ))}
     </View>

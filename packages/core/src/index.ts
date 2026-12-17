@@ -9,6 +9,7 @@ export interface Garment {
   id: string;
   name: string;
   category: Category;
+  detail?: 'jewelry' | 'other';
   color: string; // key of COLORS
   occasions: Occasion[];
   season: Season;
@@ -29,15 +30,17 @@ export interface Look {
   occasion: Occasion;
   title: string;
   reason?: string;
+  location?: string;
+  notes?: string;
   source: 'ai' | 'rules' | 'manual';
   createdAt: string;
 }
 
-export interface PlanEntry { id: string; date: string; ids: string[]; title: string; worn: boolean }
+export interface PlanEntry { id: string; date: string; ids: string[]; title: string; worn: boolean; location?: string; notes?: string }
 
 /** Learned from 👍/👎 on looks: net votes per garment and per colour pair, plus looks never to show again. Stays on the device and syncs with the profile. */
 export interface Taste { items: Record<string, number>; pairs: Record<string, number>; hidden: string[] }
-export interface Profile { name: string; styles: string[]; city: string; onboarded: boolean; taste?: Taste; weather?: boolean }
+export interface Profile { instagram?: string; fit?: string; brands?: string[]; name: string; styles: string[]; city: string; onboarded: boolean; taste?: Taste; weather?: boolean }
 
 /** Today's weather as the stylist needs it (from @poosha/core/weather). */
 export interface WeatherNow { tempC: number; feelsC: number; hiC: number; loC: number; rain: boolean; label: string }
@@ -51,11 +54,17 @@ export interface State {
   profile: Profile;
   /** Stylist chat on this device (not synced), last 60 turns. */
   chat?: import('./chat.ts').ChatTurn[];
-  /** Trips on this device (not synced). */
+  portrait?: string;
+  recent?: string[];
+  viewed?: import('./shop.ts').ShopProduct[];
+  labels?: import('./learning.ts').Example[];
+  help?: {text:string; attachment?:string; answer:string}[];
+  bookings?: {city:string; date:string; count:string}[];
+  /** Personal planning data. */
   trips?: import('./trip.ts').Trip[];
-  /** Collections on this device (not synced). */
+  /** Personal collections. */
   collections?: import('./collection.ts').Collection[];
-  /** Wishlist on this device (not synced). */
+  /** Personal wishlist. */
   wishlist?: import('./wish.ts').Wish[];
 }
 
@@ -74,6 +83,18 @@ export type StyleResult =
 export const CATEGORIES: Record<Category, string> = {
   top: 'بالاتنه', bottom: 'پایین‌تنه', dress: 'پیراهن بلند', layer: 'رویه', shoes: 'کفش', bag: 'کیف', accessory: 'اکسسوری',
 };
+// Keep finer inventory labels compatible with the seven slots used by the stylist.
+export const INVENTORY = { ...CATEGORIES, jewelry: 'زیورآلات', other: 'سایر' };
+export type InventoryKind = keyof typeof INVENTORY;
+export const inventoryKinds = Object.keys(INVENTORY) as InventoryKind[];
+export function inventoryKind(g: Pick<Garment, 'category' | 'detail'>): InventoryKind {
+  return g.category === 'accessory' && (g.detail === 'jewelry' || g.detail === 'other') ? g.detail : g.category;
+}
+export function inventoryFields(kind: InventoryKind): Pick<Garment, 'category' | 'detail'> {
+  return kind === 'jewelry' || kind === 'other'
+    ? { category: 'accessory', detail: kind }
+    : { category: kind, detail: undefined };
+}
 export const OCCASIONS: Record<Occasion, { label: string; emoji: string; title: string }> = {
   daily: { label: 'روزمره', emoji: '☀️', title: 'سادگیِ هر روز' },
   work: { label: 'محل کار', emoji: '💼', title: 'یک روز حرفه‌ای' },
@@ -165,6 +186,8 @@ export function removeGarment(s: State, id: string): State {
   return {
     ...s,
     wardrobe: s.wardrobe.filter((g) => g.id !== id),
+    trips: s.trips?.map(t=>({...t, looks:Object.fromEntries(Object.entries(t.looks).map(([event,ids])=>[event,keep(ids)])), packed:Object.fromEntries(Object.entries(t.packed).filter(([k])=>k!==id))})),
+    collections:s.collections?.map(c=>({...c,entries:c.entries.filter(e=>e.kind!=='item'||e.id!==id)})),
     saved: s.saved.map((l) => ({ ...l, ids: keep(l.ids) })).filter((l) => l.ids.length > 0),
     plan: s.plan.map((p) => ({ ...p, ids: keep(p.ids) })).filter((p) => p.ids.length > 0),
   };
@@ -187,10 +210,11 @@ export function unplan(s: State, id: string): State { return { ...s, plan: s.pla
 export function markWorn(s: State, ids: string[], date = today()): State {
   // Several looks per day: mark the matching planned look worn, otherwise log a new worn look for that day.
   const k = lookKey(ids);
+  if (s.plan.some(p => p.worn && p.date === date && lookKey(p.ids) === k)) return s;
   const plan = s.plan.some((p) => p.date === date && lookKey(p.ids) === k)
     ? s.plan.map((p) => (p.date === date && lookKey(p.ids) === k ? { ...p, worn: true } : p))
     : [...s.plan, { id: uid(), date, ids, title: 'پوشیده شد', worn: true }].sort((a, b) => a.date.localeCompare(b.date));
-  const wardrobe = s.wardrobe.map((g) => (ids.includes(g.id) ? { ...g, wearCount: g.wearCount + 1, lastWorn: date } : g));
+  const wardrobe = s.wardrobe.map((g) => (ids.includes(g.id) ? { ...g, wearCount: g.wearCount + 1, lastWorn: g.lastWorn && g.lastWorn > date ? g.lastWorn : date } : g));
   return { ...s, plan, wardrobe };
 }
 export function stats(s: State) {
@@ -296,9 +320,10 @@ export function seasonFor(w?: WeatherNow, d = new Date()): Season {
 export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, season = currentSeason(), ctx: StyleContext = {}): StyleResult {
   const pool = wardrobe.filter((g) => !req.excluded.includes(g.id));
   const locked = req.locked.map((id) => pool.find((g) => g.id === id)).filter((g): g is Garment => !!g);
+  if (locked.length !== req.locked.length) return {ok:false, missing:[], reason:'یکی از لباس‌های انتخاب‌شده حذف شده یا در فهرست استثناهاست.'};
   const lockedCats = new Set(locked.map((g) => g.category));
   const byCat = (c: Category) => pool.filter((g) => g.category === c).sort((a, b) => itemScore(b, req.occasion, season, ctx) - itemScore(a, req.occasion, season, ctx));
-  const dressMode = lockedCats.has('dress') || (!lockedCats.has('top') && !lockedCats.has('bottom') && byCat('dress').some((d) => d.occasions.includes(req.occasion)) && byCat('top').length === 0);
+  const dressMode = lockedCats.has('dress') || (!lockedCats.has('top') && !lockedCats.has('bottom') && byCat('dress').length > 0 && (!byCat('top').length || !byCat('bottom').length));
   const required: Category[] = dressMode ? ['dress', 'shoes'] : CORE;
   const missing = required.filter((c) => !lockedCats.has(c) && byCat(c).length === 0);
   if (missing.length) {

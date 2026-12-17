@@ -1,6 +1,15 @@
 # Poosha (پوشا)
 
-Persian-first, right-to-left digital wardrobe and personal stylist. Alta is the benchmark for interaction, feature coverage, and visual quality. Use Poosha branding and independently made or licensed assets. The runnable source is in `poosha-app/`. See [AGENTS.md](AGENTS.md) for the next task and verification rules.
+Persian-first, right-to-left digital wardrobe and personal stylist. Alta is the benchmark for interaction, feature coverage, and visual quality. Use Poosha branding and independently made or licensed assets. The current Expo app is in `apps/mobile/` with FastAPI in `apps/api/`. The standalone browser baseline remains in `poosha-app/`. See [AGENTS.md](AGENTS.md) for verification rules.
+
+## P5 · M2–M8 · Expo journey redesign · 2026-12-17
+
+**Start here** — Open **Start Poosha.command** on macOS, or run `npm ci --ignore-scripts` followed by `npm run dev:mobile` from the root. Scan the QR with Expo Go for SDK 58, or press **w**. See the [launch guide, screens, journey checklist and verification record](docs/expo-journeys.md) for local API setup and remaining device checks.
+
+- **M2–M4.** Persian RTL navigation, empty guest closet, photo review and correction learning, search and selection, stylist, outfit studio, calendar, collections, trips and packing. Personal photos and color swatches replace the seeded mobile inventory.
+- **M5–M6.** Wishes, brand discovery, shop freshness checks, personal runway and manual fitting with your own images. A shop feed and heavy models are optional dependencies. Local rules and a small classifier work without weights.
+- **M7–M8.** Separate guest and account storage, explicit guest garment import, wish, trip and collection sync, community links, activity and local reminders. Concierge and help are clearly labeled local previews.
+- **Verification.** 51 JavaScript and two API tests passed. Mobile and web TypeScript checks passed. Metro started and Expo exported iOS, Android and web. Chrome phone-viewport tests covered the principal paths and an isolated two-account API session. Physical devices, real-world label accuracy, live feeds and model rendering remain unverified. These changes are local. Earlier release and standalone browser entries below describe prior builds.
 
 ## Release status · 2026-12-11
 
@@ -8,7 +17,7 @@ Persian-first, right-to-left digital wardrobe and personal stylist. Alta is the 
 - **Private beta source, revision 13:** A separate, more complete local build. Its wardrobe, accounts, catalog, and other features below are not all verified on Site v5. The public baseline combines that source with the published v5 on-device styling adapter.
 - **Phase count:** 1 complete, 5 partial, 1 not started using the exit gates below. This is not a percentage of Alta parity.
 
-## Run locally
+## Run the standalone browser baseline
 
 With Node.js 22+, npm and Python 3.11+, run from the repository root:
 

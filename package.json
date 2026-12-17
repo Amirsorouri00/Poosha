@@ -1,12 +1,24 @@
 {
   "name": "poosha",
   "private": true,
-  "workspaces": ["packages/*", "apps/web", "apps/mobile"],
+  "workspaces": [
+    "packages/*",
+    "apps/web",
+    "apps/mobile"
+  ],
   "scripts": {
     "dev:web": "npm run dev -w @poosha/web",
     "build:web": "npm run build -w @poosha/web",
-    "dev:mobile": "npm run start -w @poosha/mobile",
+    "dev:mobile": "npm run start -w @poosha/mobile --",
+    "dev:mobile:web": "npm run web -w @poosha/mobile --",
+    "check:mobile": "tsc -p apps/mobile --noEmit --noUnusedLocals",
+    "export:mobile": "cd apps/mobile && expo export --platform all",
     "dev:api": "cd apps/api && python3 -m uvicorn poosha_api.main:app --reload --port 8000",
     "test": "node --test packages/core/test/*.test.mjs packages/api-client/test/*.test.mjs"
+  },
+  "devDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2"
   }
 }

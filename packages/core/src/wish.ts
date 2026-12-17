@@ -4,8 +4,8 @@ import { CATEGORIES, colorLabel, styleRules, today, type Category, type Garment,
 import { colorDistance } from './inspo.ts';
 
 export interface Wish {
-  id: string; name: string; category: Category; color: string; occasions: Occasion[];
-  image?: string; url?: string; price?: number; merchant?: string; note?: string; addedAt: string;
+  id: string; name: string; category: Category; detail?: Garment['detail']; color: string; occasions: Occasion[];
+  brand?: string; image?: string; url?: string; price?: number; merchant?: string; note?: string; addedAt: string;
   /** From the labelled sample shop: never a real product. */
   sample?: boolean;
 }
@@ -20,7 +20,7 @@ export function addWish(s: State, w: Omit<Wish, 'addedAt'>): State {
 export const removeWish = (s: State, id: string): State => ({ ...s, wishlist: (s.wishlist ?? []).filter((w) => w.id !== id) });
 export const updateWish = (s: State, w: Wish): State => ({ ...s, wishlist: (s.wishlist ?? []).map((x) => (x.id === w.id ? w : x)) });
 
-export const asGarment = (w: Wish): Garment => ({ id: 'wish:' + w.id, name: w.name, category: w.category, color: w.color, occasions: w.occasions.length ? w.occasions : ['daily'], season: 'all', image: w.image, wearCount: 0, createdAt: w.addedAt });
+export const asGarment = (w: Wish): Garment => ({ id: 'wish:' + w.id, brand:w.brand, detail:w.detail, name: w.name, category: w.category, color: w.color, occasions: w.occasions.length ? w.occasions : ['daily'], season: 'all', image: w.image, wearCount: 0, createdAt: w.addedAt });
 
 export interface Fit { looks: Look[]; pairs: number; similar: Garment[]; occasions: Occasion[] }
 /**
@@ -50,7 +50,7 @@ export const parsePrice = (t: string) => { const n = Number([...t].map((c) => { 
 /** Bought: the wish becomes a closet piece (user-entered price kept), and leaves the wishlist. */
 export function buyWish(s: State, id: string, newId: string): State {
   const w = (s.wishlist ?? []).find((x) => x.id === id); if (!w) return s;
-  const g: Garment = { ...asGarment(w), id: newId, price: w.sample ? undefined : w.price, notes: w.note };
+  const g: Garment = { ...asGarment(w), id: newId, createdAt:today(), price: w.sample ? undefined : w.price, notes: w.note };
   return { ...removeWish(s, id), wardrobe: [g, ...s.wardrobe] };
 }
 export const isWishId = (id: string) => id.startsWith('wish:');
