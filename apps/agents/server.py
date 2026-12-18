@@ -102,6 +102,32 @@ def _a1():
     return _loaded["a1"][0]
 
 
+@handler("a4-embedder")
+def a4(inp: dict):
+    """A garment photo -> {vector: 256 numbers, unit length}; compare two with a dot product (1 = same look)."""
+    import torch
+    from train_a4_embedder import NORM, square
+    net = _a4()
+    with torch.no_grad():
+        v = net(NORM(square(image(inp["image"]).convert("RGB"))).unsqueeze(0))[0]
+    c = card("a4-embedder") or {}
+    # space: vectors are comparable only within one trained model (the trainer re-saves the best epoch while it runs)
+    return {"vector": [round(float(x), 5) for x in v], "space": f"{c.get('version')}/{c.get('trained')}"}, 1.0
+
+
+def _a4():
+    """Reloads when model.pt changes (the trainer saves the best epoch while it runs)."""
+    import torch
+    from train_a4_embedder import Student
+    f = AGENTS / "a4-embedder/model.pt"
+    stamp = f.stat().st_mtime
+    if _loaded.get("a4", (None, 0))[1] != stamp:
+        m = Student(pretrained=False)
+        m.load_state_dict(torch.load(f, map_location="cpu"))
+        _loaded["a4"] = (m.eval(), stamp)
+    return _loaded["a4"][0]
+
+
 # ---------- B1 intent router (also B6 shopping search) ----------
 def _text_model(key, agent_id, build):
     import torch
@@ -223,7 +249,7 @@ def agents():
     out = []
     for d in sorted(AGENTS.glob("*/card.json")):
         c = json.loads(d.read_text())
-        out.append({k: c.get(k) for k in ("id", "version", "task", "licence", "runs_on", "test", "size_mb", "thresholds", "phone_pte_mb")} | {"served": c["id"] in HANDLERS})
+        out.append({k: c.get(k) for k in ("id", "version", "trained", "task", "licence", "runs_on", "test", "size_mb", "thresholds", "phone_pte_mb")} | {"served": c["id"] in HANDLERS})
     return {"agents": out}
 
 

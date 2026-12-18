@@ -260,7 +260,7 @@ export function createClient(baseUrl: string, kv: KV) {
     /** Expert agents served on the laptop (docs/agent-experts-plan.md) and their quality log. */
     agents: {
       list: () =>
-        call<{ agents: { id: string; version: string; licence: string; served: boolean; test?: Record<string, unknown>; phone_pte_mb?: number }[] }>('/agents', undefined, {}, false),
+        call<{ agents: { id: string; version: string; trained?: string; licence: string; served: boolean; test?: Record<string, unknown>; phone_pte_mb?: number }[] }>('/agents', undefined, {}, false),
       /** URL of a phone model file (phone.pte, labels.json, tokenizer.json), for the on-device downloader. */
       fileUrl: (id: string, name: string, version: string) => `${base}/agents/${id}/files/${name}?v=${encodeURIComponent(version)}`,
       run: <T = unknown>(id: string, input: Record<string, unknown>, locale = 'fa') =>

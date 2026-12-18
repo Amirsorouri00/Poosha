@@ -118,7 +118,7 @@ export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, r
   if (!res) throw new Error('این کار الان انجام نمی‌شود');
   if (from && from !== res.ranOn) res.fallbackFrom = from;
   void enqueue({
-    kind: 'call', call_id: callId, device: await device(), agent: id, model: res.model, ran_on: res.ranOn, tier: TIER,
+    kind: 'call', call_id: callId, device: await device(), agent: id, model: res.model.slice(0, 160), ran_on: res.ranOn, tier: TIER,
     fallback_from: res.fallbackFrom ?? '', input_fp: fingerprint(input), output: safeOutput(res.output), confidence: res.confidence,
     ms: res.ms, app: APP, ts: Date.now() / 1000,
   });

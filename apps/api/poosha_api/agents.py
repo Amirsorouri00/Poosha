@@ -50,7 +50,7 @@ class LogEvent(BaseModel):
     call_id: str = Field(max_length=40)
     device: str = Field("", max_length=40)
     agent: str = Field("", max_length=40)
-    model: str = Field("", max_length=80)
+    model: str = Field("", max_length=160)
     ran_on: str = Field("", max_length=10)
     tier: str = Field("", max_length=4)
     fallback_from: str = Field("", max_length=10)
@@ -88,6 +88,7 @@ def log(body: LogBatch):
             if len(str(d["output"])) > 4000:
                 d["output"] = {"_truncated": True}
             d["ts"] = d["ts"] or time.time()
+            d["model"] = d["model"][:80]  # the column holds 80; the agent@version part comes first
             s.add(AgentLog(**d))
         s.commit()
     return {"ok": True, "n": added}

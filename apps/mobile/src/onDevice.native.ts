@@ -13,16 +13,17 @@ import { TIER, phoneCachedRegistered, registerPhone } from './agents';
 import { ladder, type AgentId } from '@poosha/core/agents';
 
 type RNE = typeof import('react-native-executorch');
-const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'a1-detector'];
+const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'a1-detector', 'a4-embedder'];
 const FILES: Record<string, string[]> = {
   'a3-attributes': ['phone.pte', 'labels.json'],
   'b1-router': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b9-moderation': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b3-compat': ['phone.pte'],
   'a1-detector': ['phone.pte'],
+  'a4-embedder': ['phone.pte'],
 };
 const MANIFEST = 'poosha.phoneAgents';
-type Entry = { version: string; paths: Record<string, string> };
+type Entry = { version: string; trained?: string; paths: Record<string, string> };
 
 let rne: RNE | null = null;
 const loaded = new Map<AgentId, { model: import('react-native-executorch').Model; extra: any }>();
@@ -47,7 +48,7 @@ export async function initPhoneAgents() {
       if (!card?.phone_pte_mb || manifest[id]?.version === card.version) continue;
       const urls = Object.fromEntries(FILES[id].map((f) => [f, client.agents.fileUrl(id, f, card.version)]));
       const paths = await rne.download(urls);
-      manifest[id] = { version: card.version, paths };
+      manifest[id] = { version: card.version, trained: card.trained, paths };
       await AsyncStorage.setItem(MANIFEST, JSON.stringify(manifest));
       loaded.get(id)?.model.dispose();
       loaded.delete(id);
@@ -79,7 +80,22 @@ const top = (p: number[], labels: string[]) => {
 
 function register(id: AgentId, e: Entry) {
   const tag = `${id}@${e.version} (phone)`;
-  if (id === 'a3-attributes') {
+  if (id === 'a4-embedder') {
+    const get = model(id, e);
+    registerPhone(id, async (input) => {
+      const { model: m } = await get();
+      const x = rne!.tensor('float32', [1, 3, 224, 224], (await a1Pixels(String(input.image), 224)).data);
+      const out = rne!.tensor('float32', [1, 256]);
+      try {
+        m.execute('forward', [x], [out]);
+        const vector = Array.from(out.getData(new Float32Array(256)), (v) => +v.toFixed(5));
+        return { output: { vector, space: `${e.version}/${e.trained}` }, confidence: 1, model: tag };
+      } finally {
+        x.dispose();
+        out.dispose();
+      }
+    });
+  } else if (id === 'a3-attributes') {
     const get = model(id, e, () => readJson(e.paths['labels.json']));
     registerPhone(id, async (input) => {
       const { model: m, extra: labels } = await get();
@@ -259,8 +275,9 @@ async function a3Pixels(src: string): Promise<Float32Array> {
   return out;
 }
 
-/** A1 input, as train_a1_detector.letterbox: fit into 320x320 on white, ImageNet mean/std, channels first. */
-async function a1Pixels(src: string) {
+/** A1 (320) and A4 (224) input, as train_a1_detector.letterbox / train_a4_embedder.square: fit into S×S on white,
+ * ImageNet mean/std, channels first. */
+async function a1Pixels(src: string, S = 320) {
   let uri = src;
   if (src.startsWith('data:')) {
     const f = new File(Paths.cache, `a1-${Date.now()}.${src.startsWith('data:image/png') ? 'png' : 'jpg'}`);
@@ -271,20 +288,20 @@ async function a1Pixels(src: string) {
   }
   const ctx = ImageManipulator.manipulate(uri);
   const probe = await ctx.renderAsync();
-  const r = 320 / Math.max(probe.width, probe.height);
+  const r = S / Math.max(probe.width, probe.height);
   const nw = Math.max(1, Math.round(probe.width * r)), nh = Math.max(1, Math.round(probe.height * r));
   ctx.resize({ width: nw, height: nh });
   const png = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.PNG, base64: true });
   const bin = atob(png.base64!), raw = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
   const dec = UPNG.decode(raw.buffer as ArrayBuffer), rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
-  const px = Math.floor((320 - dec.width) / 2), py = Math.floor((320 - dec.height) / 2);
-  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225], P = 320 * 320;
+  const px = Math.floor((S - dec.width) / 2), py = Math.floor((S - dec.height) / 2);
+  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225], P = S * S;
   const data = new Float32Array(3 * P);
   for (let c = 0; c < 3; c++) data.fill((1 - mean[c]) / std[c], c * P, (c + 1) * P); // white padding
   for (let y = 0; y < dec.height; y++)
     for (let x = 0; x < dec.width; x++) {
-      const i = (y * dec.width + x) * 4, a = rgba[i + 3] / 255, o = (y + py) * 320 + (x + px);
+      const i = (y * dec.width + x) * 4, a = rgba[i + 3] / 255, o = (y + py) * S + (x + px);
       for (let c = 0; c < 3; c++) data[c * P + o] = ((rgba[i + c] * a + 255 * (1 - a)) / 255 - mean[c]) / std[c];
     }
   return { data, nw: dec.width, nh: dec.height, px, py };

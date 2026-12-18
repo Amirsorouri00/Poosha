@@ -82,6 +82,12 @@ def a1():
     lower(PhoneDetector(m.eval()), (torch.zeros(1, 3, S, S),), AGENTS / "a1-detector/phone.pte")
 
 
+def a4():
+    from train_a4_embedder import Student, S
+    m = Student(pretrained=False); m.load_state_dict(torch.load(AGENTS / "a4-embedder/model.pt", map_location="cpu"))
+    lower(m.eval(), (torch.zeros(1, 3, S, S),), AGENTS / "a4-embedder/phone.pte")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["a3", "b3", "b9", "b1"]:
         try:

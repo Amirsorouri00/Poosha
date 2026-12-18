@@ -48,6 +48,16 @@ A1 garment detector (in training): MobileNetV4-small + CenterNet-style head on F
 photos, 7 Poosha categories). After epoch 1 of 10: val AP50 0.33 (dress 0.50, layer 0.47, bottom 0.46, shoes 0.45,
 top 0.31, bag 0.05, accessory 0.07). The phone file (6.8 MB fp32) matches PyTorch on a test input. The multi-garment
 screen asks A1 for suggested boxes and logs kept/edited; not verified on a real photo until training ends.
+A4 similar items (in training): MobileNetV4-small student distilled from SigLIP2-B/16 (teacher vectors for 135,602
+Fashion Product Images + Polyvore photos, PCA 768→256). After epoch 1 of 8: same article type among the 10 nearest
+test items 74% (teacher 80%); a phone-style copy (crop, tilt, light, tinted background) finds its original among 6,000
+in 89%. The closet item page shows «مشابه در کمدت» (60% within a category, 80% across categories; ≥90% «شاید تکراری»)
+and «مشابه در فروشگاه‌ها» (real listings of the same category, "similar, not the same product"); vectors are cached
+on the phone per model and cleared when a newer model arrives. iPhone 16 Pro Max (laptop rung, phone file not yet
+exported): 5 closet photos read, median 553 ms; the two pieces of the beige set scored 0.76, a boot saved as a coat
+0.13 against a real coat. Fixed on the way: iOS could not open closet photos served by URL (now downloaded first),
+and log batches failed when a model name exceeded the 80-character column (now trimmed). Not verified: the shop row
+with many listings on the phone (web cannot read shop images across sites), outcome logging on tap.
 
 ## P5 · M2–M8 · Expo interface revision · 2026-12-17
 
