@@ -1,4 +1,5 @@
-// One photo with several clothes: the user drags a box around each piece they want. Each box is cropped on this phone
+// One photo with several clothes: the A1 detector suggests a box around each piece (phone, else laptop) and the user
+// keeps, removes or draws boxes. Each box is cropped on this phone
 // and goes to review, where it is cut out, can be completed where another piece hid it, and is read for type and colour.
 import { useRef, useState, type ComponentRef } from 'react';
 import { Alert, Image, PanResponder, Pressable, View, type LayoutChangeEvent } from 'react-native';
@@ -7,12 +8,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { fa } from '@poosha/core';
-import { pending } from '../src/intake';
+import { CATEGORIES, fa, type Category } from '@poosha/core';
+import { tidyBoxes, type DetBox } from '@poosha/core/agents';
+import { agentOutcome, runAgent } from '../src/agents';
+import { pending, photoData } from '../src/intake';
 import { Bar } from '../src/social';
 import { C, Pill } from '../src/ui';
 
-type Box = { x: number; y: number; w: number; h: number }; // fractions of the photo
+type Box = { x: number; y: number; w: number; h: number; category?: string }; // fractions of the photo
 const COLORS = ['#e0457b', '#2e7dd7', '#e08a1e', '#2e9d5b', '#8a4fd8', '#444'];
 
 export default function Select() {
@@ -20,7 +23,27 @@ export default function Select() {
   const [view, setView] = useState({ w: 1, h: 1 });
   const [boxes, setBoxes] = useState<Box[]>([]),
     [draft, setDraft] = useState<Box | null>(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [finding, setFinding] = useState<string | null>(null);
+  const found = useRef<{ callId: string; boxes: Box[] } | null>(null);
+  // A1: suggest boxes; the user's own boxes always win.
+  const detect = async (uri: string) => {
+    found.current = null;
+    setFinding('در حال پیدا کردن لباس‌ها…');
+    try {
+      const r = await runAgent<{ boxes: DetBox[] }>('a1-detector', { image: await photoData(uri) });
+      const b = tidyBoxes(r.output.boxes).map(({ x, y, w, h, category }) => ({ x, y, w, h, category }));
+      found.current = { callId: r.callId, boxes: b };
+      setBoxes((prev) => (prev.length ? prev : b));
+      setFinding(
+        b.length
+          ? `${fa(b.length)} لباس پیدا شد (${r.ranOn === 'phone' ? 'روی گوشی' : 'روی لپ‌تاپ'})؛ کادرها را بررسی کن.`
+          : 'لباسی پیدا نشد؛ خودت دور هر لباس کادر بکش.',
+      );
+    } catch {
+      setFinding(null); // no detector reachable: draw boxes by hand, as before
+    }
+  };
   const choose = async (camera: boolean) => {
     const perm = camera
       ? await ImagePicker.requestCameraPermissionsAsync()
@@ -39,6 +62,7 @@ export default function Select() {
       const img = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
       setPhoto({ uri: img.uri, w: img.width, h: img.height });
       setBoxes([]);
+      void detect(img.uri);
     } catch (e) {
       Alert.alert('عکس باز نشد', (e as Error).message);
     } finally {
@@ -96,6 +120,11 @@ export default function Select() {
         });
         uris.push((await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.9 })).uri);
       }
+      const f = found.current;
+      if (f) {
+        const same = f.boxes.length === boxes.length && f.boxes.every((b) => boxes.includes(b));
+        void agentOutcome(f.callId, 'a1-detector', same ? 'kept' : 'edited', { boxes: f.boxes.length }, { boxes: boxes.length });
+      }
       pending.uris = uris;
       pending.seeds = undefined;
       pending.multi = true;
@@ -133,7 +162,10 @@ export default function Select() {
             paddingHorizontal: 6,
           }}
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>{fa(i + 1)}</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>
+            {fa(i + 1)}
+            {b.category && CATEGORIES[b.category as Category] ? ' · ' + CATEGORIES[b.category as Category] : ''}
+          </Text>
         </View>
       )}
     </View>
@@ -152,7 +184,7 @@ export default function Select() {
       ) : (
         <>
           <Text style={{ textAlign: 'left', color: C.muted, paddingHorizontal: 16, paddingVertical: 6, fontSize: 12.5 }}>
-            دور هر لباس انگشتت را بکش (تا ۶ کادر). برای حذف، روی شماره‌ی پایین بزن.
+            {finding ?? 'دور هر لباس انگشتت را بکش (تا ۶ کادر).'} برای حذف، روی شماره‌ی پایین بزن.
           </Text>
           <View
             ref={frame}

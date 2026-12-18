@@ -71,6 +71,37 @@ def _a3():
     return _loaded["a3"]
 
 
+# ---------- A1 garment detector ----------
+@handler("a1-detector")
+def a1(inp: dict):
+    """Boxes as fractions of the photo: [{x, y, w, h, category, p}], best first. Confidence: the best box's score."""
+    import torch
+    from train_a1_detector import CLASSES, decode, letterbox, to_tensor
+    net = _a1()
+    im = image(inp["image"])
+    lb, r, px, py = letterbox(im)
+    with torch.no_grad():
+        res = decode(*net(to_tensor(lb).unsqueeze(0)), k=30, thresh=float(inp.get("thresh", 0.3)))[0]
+    W, H = im.size
+    boxes = [{"x": round(max(0, (x0 - px) / r / W), 4), "y": round(max(0, (y0 - py) / r / H), 4),
+              "w": round(min(1, (x1 - x0) / r / W), 4), "h": round(min(1, (y1 - y0) / r / H), 4),
+              "category": CLASSES[c], "p": round(s, 3)} for x0, y0, x1, y1, s, c in res]
+    return {"boxes": boxes}, (boxes[0]["p"] if boxes else 0.0)
+
+
+def _a1():
+    """Reloads when model.pt changes (the trainer saves the best epoch while it runs)."""
+    import torch
+    from train_a1_detector import Detector, PhoneDetector
+    f = AGENTS / "a1-detector/model.pt"
+    stamp = f.stat().st_mtime
+    if _loaded.get("a1", (None, 0))[1] != stamp:
+        m = Detector(pretrained=False)
+        m.load_state_dict(torch.load(f, map_location="cpu"))
+        _loaded["a1"] = (PhoneDetector(m.eval()).eval(), stamp)
+    return _loaded["a1"][0]
+
+
 # ---------- B1 intent router (also B6 shopping search) ----------
 def _text_model(key, agent_id, build):
     import torch

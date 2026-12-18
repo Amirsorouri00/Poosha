@@ -99,3 +99,28 @@ export function diff(said: Record<string, unknown>, now: Record<string, unknown>
 export function safeOutput(o: unknown): unknown {
   return JSON.parse(JSON.stringify(o ?? null, (_k, v) => (typeof v === 'string' && (v.startsWith('data:') || v.length > 500) ? `[${v.length} chars]` : v)));
 }
+
+// ---------- A1 garment detector ----------
+/** A detected garment: a box as fractions of the photo, Poosha's category and the detector's score. */
+export type DetBox = { x: number; y: number; w: number; h: number; category: string; p: number };
+const iou = (a: DetBox, b: DetBox) => {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const i = ix * iy;
+  return i / (a.w * a.h + b.w * b.h - i || 1);
+};
+/**
+ * Tidy detector boxes for the user: keep boxes scoring at least `min`, drop a box that mostly repeats a better one (any
+ * category: the detector can call the same piece a top and a layer), and join the shoes of a pair into one box.
+ */
+export function tidyBoxes(boxes: DetBox[], min = 0.35, max = 6): DetBox[] {
+  const keep: DetBox[] = [];
+  for (const b of [...boxes].filter((b) => b.p >= min).sort((a, b) => b.p - a.p))
+    if (keep.every((k) => iou(k, b) < 0.6)) keep.push(b);
+  const shoes = keep.filter((b) => b.category === 'shoes');
+  if (shoes.length < 2) return keep.slice(0, max);
+  const x0 = Math.min(...shoes.map((b) => b.x)), y0 = Math.min(...shoes.map((b) => b.y));
+  const x1 = Math.max(...shoes.map((b) => b.x + b.w)), y1 = Math.max(...shoes.map((b) => b.y + b.h));
+  const pair: DetBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, category: 'shoes', p: Math.max(...shoes.map((b) => b.p)) };
+  return [...keep.filter((b) => b.category !== 'shoes'), pair].sort((a, b) => b.p - a.p).slice(0, max);
+}

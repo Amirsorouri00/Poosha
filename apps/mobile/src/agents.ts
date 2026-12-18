@@ -20,6 +20,10 @@ const phone = new Map<AgentId, PhoneRunner>();
 /** On-device models register here once loaded (development build only; Expo Go has none, so the laptop answers). */
 export const registerPhone = (id: AgentId, run: PhoneRunner) => phone.set(id, run);
 export const phoneReady = (id: AgentId) => phone.has(id);
+/** Resolves once cached phone models are registered (at start-up), so the first calls do not go to the laptop needlessly. */
+let cachedDone: () => void = () => {};
+const cached = new Promise<void>((r) => (cachedDone = r));
+export const phoneCachedRegistered = () => cachedDone();
 
 let laptopUp: boolean | null = null, checked = 0;
 const laptopVersion = new Map<string, string>();
@@ -88,6 +92,7 @@ export type Ran<T> = AgentResult<T> & { callId: string };
  */
 export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, rules?: () => T): Promise<Ran<T>> {
   const spec = AGENTS[id];
+  if (!phoneReady(id)) await Promise.race([cached, new Promise((r) => setTimeout(r, 3000))]);
   const rungs = ladder(id, TIER, { phone: phoneReady(id), laptop: await laptop() });
   const callId = uid();
   let from: Rung | undefined, res: AgentResult<T> | null = null;

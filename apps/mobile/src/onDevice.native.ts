@@ -7,18 +7,19 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { File, Paths } from 'expo-file-system';
 import UPNG from 'upng-js';
-import { CATEGORY_KEYS, COLOR_KEYS } from './onDeviceKeys';
+import { CATEGORY_KEYS, COLOR_KEYS, DETECT_KEYS } from './onDeviceKeys';
 import { client } from './store';
-import { TIER, registerPhone } from './agents';
+import { TIER, phoneCachedRegistered, registerPhone } from './agents';
 import { ladder, type AgentId } from '@poosha/core/agents';
 
 type RNE = typeof import('react-native-executorch');
-const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat'];
+const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'a1-detector'];
 const FILES: Record<string, string[]> = {
   'a3-attributes': ['phone.pte', 'labels.json'],
   'b1-router': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b9-moderation': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b3-compat': ['phone.pte'],
+  'a1-detector': ['phone.pte'],
 };
 const MANIFEST = 'poosha.phoneAgents';
 type Entry = { version: string; paths: Record<string, string> };
@@ -28,16 +29,17 @@ const loaded = new Map<AgentId, { model: import('react-native-executorch').Model
 
 /** Called once at start-up. Registers cached models at once, then refreshes them from the laptop when it is reachable. */
 export async function initPhoneAgents() {
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return; // Expo Go
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return phoneCachedRegistered(); // Expo Go
   try {
     rne = require('react-native-executorch') as RNE;
   } catch {
-    return;
+    return phoneCachedRegistered();
   }
   rne.setTelemetryEnabled(false); // no download analytics to the library's vendor
   const want = PHONE.filter((id) => ladder(id, TIER, { phone: true, laptop: false })[0] === 'phone');
   const manifest: Record<string, Entry> = JSON.parse((await AsyncStorage.getItem(MANIFEST)) ?? '{}');
   for (const id of want) if (manifest[id]) register(id, manifest[id]);
+  phoneCachedRegistered();
   try {
     const { agents } = await client.agents.list();
     for (const id of want) {
@@ -153,6 +155,34 @@ function register(id: AgentId, e: Entry) {
         maskT.dispose();
       }
     });
+  } else if (id === 'a1-detector') {
+    const get = model(id, e);
+    registerPhone(id, async (input) => {
+      const { model: m } = await get();
+      const { data, nw, nh, px, py } = await a1Pixels(String(input.image));
+      const C = DETECT_KEYS.length, N = 40 * 40;
+      const x = rne!.tensor('float32', [1, 3, 320, 320], data);
+      const outs = [rne!.tensor('float32', [1, C, 40, 40]), rne!.tensor('float32', [1, 2, 40, 40]), rne!.tensor('float32', [1, 2, 40, 40])];
+      try {
+        m.execute('forward', [x], outs);
+        const peaks = outs[0].getData(new Float32Array(C * N)), size = outs[1].getData(new Float32Array(2 * N)), off = outs[2].getData(new Float32Array(2 * N));
+        const thresh = Number(input.thresh ?? 0.3), boxes: { x: number; y: number; w: number; h: number; category: string; p: number }[] = [];
+        for (let c = 0; c < C; c++)
+          for (let i = 0; i < N; i++) {
+            const p = peaks[c * N + i];
+            if (p < thresh) continue;
+            const gy = Math.floor(i / 40), gx = i % 40;
+            const cx = (gx + off[i]) * 8, cy = (gy + off[N + i]) * 8, w = size[i], h = size[N + i];
+            const x0 = Math.max(0, (cx - w / 2 - px) / nw), y0 = Math.max(0, (cy - h / 2 - py) / nh);
+            boxes.push({ x: +x0.toFixed(4), y: +y0.toFixed(4), w: +Math.min(1 - x0, w / nw).toFixed(4), h: +Math.min(1 - y0, h / nh).toFixed(4), category: DETECT_KEYS[c], p: +p.toFixed(3) });
+          }
+        boxes.sort((a, b) => b.p - a.p);
+        return { output: { boxes: boxes.slice(0, 30) }, confidence: boxes[0]?.p ?? 0, model: tag };
+      } finally {
+        x.dispose();
+        outs.forEach((t) => t.dispose());
+      }
+    });
   } else if (id === 'b3-compat') {
     const get = model(id, e);
     registerPhone(id, async (input) => {
@@ -227,4 +257,35 @@ async function a3Pixels(src: string): Promise<Float32Array> {
     }
   }
   return out;
+}
+
+/** A1 input, as train_a1_detector.letterbox: fit into 320x320 on white, ImageNet mean/std, channels first. */
+async function a1Pixels(src: string) {
+  let uri = src;
+  if (src.startsWith('data:')) {
+    const f = new File(Paths.cache, `a1-${Date.now()}.${src.startsWith('data:image/png') ? 'png' : 'jpg'}`);
+    const b64 = src.split(',')[1], bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    await f.write(bytes);
+    uri = f.uri;
+  }
+  const ctx = ImageManipulator.manipulate(uri);
+  const probe = await ctx.renderAsync();
+  const r = 320 / Math.max(probe.width, probe.height);
+  const nw = Math.max(1, Math.round(probe.width * r)), nh = Math.max(1, Math.round(probe.height * r));
+  ctx.resize({ width: nw, height: nh });
+  const png = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.PNG, base64: true });
+  const bin = atob(png.base64!), raw = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
+  const dec = UPNG.decode(raw.buffer as ArrayBuffer), rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
+  const px = Math.floor((320 - dec.width) / 2), py = Math.floor((320 - dec.height) / 2);
+  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225], P = 320 * 320;
+  const data = new Float32Array(3 * P);
+  for (let c = 0; c < 3; c++) data.fill((1 - mean[c]) / std[c], c * P, (c + 1) * P); // white padding
+  for (let y = 0; y < dec.height; y++)
+    for (let x = 0; x < dec.width; x++) {
+      const i = (y * dec.width + x) * 4, a = rgba[i + 3] / 255, o = (y + py) * 320 + (x + px);
+      for (let c = 0; c < 3; c++) data[c * P + o] = ((rgba[i + c] * a + 255 * (1 - a)) / 255 - mean[c]) / std[c];
+    }
+  return { data, nw: dec.width, nh: dec.height, px, py };
 }

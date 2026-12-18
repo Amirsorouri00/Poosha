@@ -19,7 +19,8 @@ I18nManager.allowRTL(true);
 I18nManager.forceRTL(false);
 if (Platform.OS !== 'web') I18nManager.swapLeftAndRightInRTL(false);
 // On-device agents (development build only): cached models load now, newer ones download from the laptop in the background.
-setTimeout(() => void initPhoneAgents(), 1500);
+// Registering cached phone models is quick; downloads of newer versions continue in the background.
+void initPhoneAgents();
 
 export default function Root() {
   const [loaded, error] = useFonts({

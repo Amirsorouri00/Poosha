@@ -4,9 +4,11 @@
   b3-compat     → b3.pte   inputs feat [1,8,1280], has [1,8], cat [1,8] int64, col [1,8] int64, mask [1,8] bool → logit
   b9-moderation → b9.pte   inputs ids [1,96] int64, mask [1,96] int64 → 2 logits (vocabulary = labels.json "keep")
   b1-router     → b1.pte   inputs ids [1,40] int64, mask [1,40] int64 → intent logits, tag logits
+  a1-detector   → a1.pte   input float [1,3,320,320] (letterbox on white, ImageNet mean/std) → peaks [1,7,40,40],
+                           box size in input pixels [1,2,40,40], centre offset [1,2,40,40]
 
 Each file lands next to its model as phone.pte, and its size goes into card.json. Fixed shapes: pad on the phone.
-Run:  ~/PooshaModels/agents-venv/bin/python -I scripts/agents/export_phone.py [a3 b3 b9 b1]
+Run:  ~/PooshaModels/agents-venv/bin/python -I scripts/agents/export_phone.py [a3 b3 b9 b1 a1]
 """
 import json, sys
 from pathlib import Path
@@ -72,6 +74,12 @@ def b9():
 def b1():
     from train_b1_router import Router
     _text("b1-router", lambda enc, l: Router(enc, len(l["intents"]), len(l["tags"])), 40)
+
+
+def a1():
+    from train_a1_detector import Detector, PhoneDetector, S
+    m = Detector(pretrained=False); m.load_state_dict(torch.load(AGENTS / "a1-detector/model.pt", map_location="cpu"))
+    lower(PhoneDetector(m.eval()), (torch.zeros(1, 3, S, S),), AGENTS / "a1-detector/phone.pte")
 
 
 if __name__ == "__main__":

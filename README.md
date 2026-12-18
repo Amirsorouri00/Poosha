@@ -36,6 +36,18 @@ it is posted and asks first when it looks offensive; B1 supplies the stylist's o
 Shops: the stale-listing rule had dropped every Modiseh product because the crawler wrote Persian dates; the API now
 reads both and the crawler writes ISO dates. Verified in the web build at 375×812 (missing-piece text, 7 → 13 looks,
 B3 score shown, 227 Modiseh products back); not verified: the B9 comment prompt in the UI (needs a signed-in post).
+Home feed (Alta-style): below the top card, an endless feed of ten scenario cards (brunch, city, workout, office, date
+night, travel, meeting, coffee, family, errands) with two looks each, three cards at a time while scrolling, up to 30;
+a repeated occasion shows its next looks. When the closet cannot complete a look, one shop piece per missing category
+fills it (real listings first, else the labelled sample catalogue), shown as «N تکه پیشنهادی · M برای خرید»; saving or
+editing bookmarks it. The rules now widen their search for more looks and fill with one-piece variations once varied
+looks run out. Phone agents wait up to 3 s for cached models at start-up instead of sending the first calls to the
+laptop. Verified in the web build at 375×812 with a two-tops/two-shoes closet (6 → 12 looks, feed loads all ten
+scenarios and a second round); on the iPhone only through Metro reload, not checked by eye.
+A1 garment detector (in training): MobileNetV4-small + CenterNet-style head on Fashionpedia (45,623 train / 1,158 val
+photos, 7 Poosha categories). After epoch 1 of 10: val AP50 0.33 (dress 0.50, layer 0.47, bottom 0.46, shoes 0.45,
+top 0.31, bag 0.05, accessory 0.07). The phone file (6.8 MB fp32) matches PyTorch on a test input. The multi-garment
+screen asks A1 for suggested boxes and logs kept/edited; not verified on a real photo until training ends.
 
 ## P5 · M2–M8 · Expo interface revision · 2026-12-17
 

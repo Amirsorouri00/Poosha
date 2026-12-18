@@ -331,12 +331,14 @@ export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, se
   if (missing.length) {
     return { ok: false, missing, reason: `برای این درخواست در کمد شما ${missing.map((c) => CATEGORIES[c]).join(' و ')} مناسبی (بدون موارد حذف‌شده) پیدا نشد.` };
   }
-  const options = (c: Category) => (lockedCats.has(c) ? locked.filter((g) => g.category === c).slice(0, 1) : byCat(c).slice(0, 4));
+  // Asking for more looks widens the search (3-6 looks: top 4 per category, as before; 12: top 8).
+  const wide = Math.min(8, Math.max(4, Math.ceil(count / 1.5)));
+  const options = (c: Category) => (lockedCats.has(c) ? locked.filter((g) => g.category === c).slice(0, 1) : byCat(c).slice(0, wide));
   const optional = (c: Category) => (lockedCats.has(c) ? options(c) : [undefined, ...byCat(c).filter((g) => itemScore(g, req.occasion, season, ctx) > 2).slice(0, 2)]);
   const combos: { items: Garment[]; score: number }[] = [];
   const lists = [...required.map(options), ...(['layer', 'bag', 'accessory'] as Category[]).filter((c) => !required.includes(c)).map(optional)];
   const walk = (i: number, acc: Garment[]) => {
-    if (combos.length > 4000) return;
+    if (combos.length > 20000) return;
     if (i === lists.length) {
       const items = [...acc, ...locked.filter((l) => !acc.includes(l))];
       combos.push({ items, score: items.reduce((s, g) => s + itemScore(g, req.occasion, season, ctx), 0) / items.length + colorScore(items) + tasteColor(items, ctx.taste) });
@@ -348,11 +350,14 @@ export function styleRules(wardrobe: Garment[], req: StyleRequest, count = 3, se
   combos.sort((a, b) => b.score - a.score);
   const chosen: Garment[][] = [];
   const hidden = new Set(ctx.taste?.hidden ?? []);
-  for (const c of combos) {
-    if (hidden.has(lookKey(c.items.map((g) => g.id)))) continue;
-    // diversity: each new look must differ from previous picks in at least two pieces
-    if (chosen.every((prev) => c.items.filter((g) => !prev.includes(g)).length >= 2)) chosen.push(c.items);
-    if (chosen.length === count) break;
+  // Diversity: first, each new look differs from every earlier pick in at least two pieces; when that runs out (small
+  // closets), looks that change one piece fill the rest, still best score first.
+  for (const need of [2, 1]) {
+    for (const c of combos) {
+      if (chosen.length >= count) break;
+      if (hidden.has(lookKey(c.items.map((g) => g.id)))) continue;
+      if (chosen.every((prev) => c.items.filter((g) => !prev.includes(g)).length >= need)) chosen.push(c.items);
+    }
   }
   return {
     ok: true,

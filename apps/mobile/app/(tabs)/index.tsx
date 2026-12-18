@@ -1,13 +1,15 @@
 // Today: today's look from the user's own closet as a product flat-lay with quick actions.
 import { useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Text } from '../../src/type';
 import { router } from 'expo-router';
 import {
   CATEGORIES,
   OCCASIONS,
   fa,
+  type Category,
+  type Garment,
   type Look,
   markWorn,
   planLook,
@@ -21,6 +23,8 @@ import {
   type WeatherNow,
 } from '@poosha/core';
 import { fetchWeather } from '@poosha/core/weather';
+import { asWish, bookmark, isBookmarked, sampleProducts, type ShopProduct } from '@poosha/core/shop';
+import { asGarment } from '@poosha/core/wish';
 import { FlatLay, Header } from '../../src/shell';
 import { useStore } from '../../src/store';
 import { useHarmony } from '../../src/harmony';
@@ -81,8 +85,86 @@ const titles = {
   party: 'Night Out',
   travel: 'Weekend Getaway',
 };
-function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Look[]; occasion: Occasion; onChoose?: () => void; missing?: string; onMore?: () => void }) {
-  const { s, byId, up } = useStore(),
+/** Home feed scenarios (like Alta's): each maps to one of the rules' occasions; the feed cycles through them. */
+const SCENES: { occasion: Occasion; en: string; fa: string; tagEn: string; tagFa: string }[] = [
+  { occasion: 'cafe', en: 'Weekend Brunch', fa: 'برانچ آخر هفته', tagEn: 'Casual', tagFa: 'راحت' },
+  { occasion: 'daily', en: 'City Exploration', fa: 'گشت‌وگذار در شهر', tagEn: 'Casual', tagFa: 'روزمره' },
+  { occasion: 'gym', en: 'Workout Session', fa: 'تمرین ورزشی', tagEn: 'Athleisure', tagFa: 'ورزشی' },
+  { occasion: 'work', en: 'Office Day', fa: 'یک روز کاری', tagEn: 'Work', tagFa: 'کاری' },
+  { occasion: 'party', en: 'Date Night', fa: 'قرار شبانه', tagEn: 'Evening', tagFa: 'شب' },
+  { occasion: 'travel', en: 'Travel Day', fa: 'روز سفر', tagEn: 'Comfort', tagFa: 'راحت' },
+  { occasion: 'formal', en: 'Important Meeting', fa: 'جلسه‌ی مهم', tagEn: 'Formal', tagFa: 'رسمی' },
+  { occasion: 'cafe', en: 'Coffee with Friends', fa: 'قهوه با دوستان', tagEn: 'Relaxed', tagFa: 'آرام' },
+  { occasion: 'party', en: 'Family Gathering', fa: 'دورهمی خانوادگی', tagEn: 'Smart casual', tagFa: 'شیک و راحت' },
+  { occasion: 'daily', en: 'Running Errands', fa: 'کارهای روزمره', tagEn: 'Easy', tagFa: 'ساده' },
+];
+const TIPS = [
+  'پوشا هر استایل را اول از لباس‌های کمد خودت می‌چیند.',
+  'هرچه لباس بیشتری اضافه کنی، پیشنهادها شخصی‌تر می‌شوند.',
+  'قلب یعنی ذخیره؛ «نپسندیدم» یعنی کمتر شبیهش را می‌بینی.',
+];
+type Composed = { looks: Look[]; extra?: Garment[]; note?: string; missing?: string };
+
+/** One feed card: its looks are put together after the card is on screen, with a loading state until then. */
+function SceneCard({ index, scene, offset, compose, stamp, onShop }: {
+  index: number; scene: (typeof SCENES)[number]; offset: number; compose: (o: Occasion, n: number) => Composed; stamp: string; onShop: (l: Look) => void;
+}) {
+  const { t } = useFrame(), { width } = useWindowDimensions();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const h = setTimeout(() => setReady(true), 30);
+    return () => clearTimeout(h);
+  }, []);
+  const res = useMemo(() => {
+    if (!ready) return null;
+    const r = compose(scene.occasion, (offset + 1) * 2);
+    return { ...r, looks: r.looks.slice(offset * 2, offset * 2 + 2) };
+  }, [ready, stamp, offset]);
+  if (res && !res.looks.length) return null; // nothing new for this occasion
+  const heading = { title: t(scene.en, scene.fa), label: t(scene.tagEn, scene.tagFa) };
+  if (!res) {
+    const w = Math.min(width, 640);
+    return (
+      <View>
+        <View style={[st.row, { height: 56, paddingHorizontal: 16 }]}>
+          <Text style={{ flex: 1, fontSize: 16 }}>{heading.title}</Text>
+          <Text style={{ fontSize: 13, color: '#919191' }}>{heading.label}</Text>
+        </View>
+        <View style={[center, { backgroundColor: C.panel, height: w * 0.675 + 102, gap: 14, paddingHorizontal: 40 }]}>
+          <ActivityIndicator color="#999" />
+          <Text style={{ color: '#8a8a8a', textAlign: 'center', fontSize: 13 }}>{TIPS[index % TIPS.length]}</Text>
+        </View>
+      </View>
+    );
+  }
+  return <Outfit occasion={scene.occasion} heading={heading} looks={res.looks} extra={res.extra} shopNote={res.note} onShop={onShop} />;
+}
+
+function Outfit({
+  looks: raw,
+  occasion,
+  onChoose,
+  missing,
+  onMore,
+  extra,
+  shopNote,
+  onShop,
+  heading,
+}: {
+  heading?: { title: string; label: string };
+  looks: Look[];
+  occasion: Occasion;
+  onChoose?: () => void;
+  missing?: string;
+  onMore?: () => void;
+  /** Shop pieces that complete looks the closet cannot (ids start with "wish:"). */
+  extra?: Garment[];
+  shopNote?: string;
+  /** Bookmark a look's shop pieces, so the look resolves from the wishlist once saved or edited. */
+  onShop?: (l: Look) => void;
+}) {
+  const { s, byId: own, up } = useStore(),
+    byId = (id: string) => own(id) ?? extra?.find((g) => g.id === id),
     h = useHarmony(raw, byId),
     looks = h.looks,
     { t } = useFrame(),
@@ -92,13 +174,18 @@ function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Lo
   const w = Math.min(width, 640),
     l = looks[n % looks.length],
     saved = l && s.saved.find((x) => lookKey(x.ids) === lookKey(l.ids));
-  const title = t(titles[occasion], OCCASIONS[occasion].title);
-  const open = () => (l ? openStudio(l.ids, { occasion, title }) : router.push('/add'));
+  const title = heading?.title ?? t(titles[occasion], OCCASIONS[occasion].title);
+  const isShop = (a: Look) => a.ids.some((id) => id.startsWith('wish:') && !own(id));
+  const studio = (a: Look) => {
+    if (isShop(a)) onShop?.(a);
+    openStudio(a.ids, { occasion, title });
+  };
+  const open = () => (l ? studio(l) : router.push('/add'));
   return (
     <View>
       <Pressable onPress={onChoose ?? open} style={[st.row, { height: 56, paddingHorizontal: 16 }]}>
         <Text style={{ flex: 1, fontSize: 16, fontWeight: '400' }}>{title}</Text>
-        <Text style={{ fontSize: 13, color: '#919191' }}>{t(occasions[occasion], OCCASIONS[occasion].label)}</Text>
+        <Text style={{ fontSize: 13, color: '#919191' }}>{heading?.label ?? t(occasions[occasion], OCCASIONS[occasion].label)}</Text>
       </Pressable>
       <View style={{ backgroundColor: C.panel }}>
         {l ? (
@@ -114,7 +201,7 @@ function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Lo
             {looks.map((a) => (
               <Pressable
                 key={a.id}
-                onPress={() => openStudio(a.ids, { occasion, title })}
+                onPress={() => studio(a)}
                 style={{ width: w, alignItems: 'center', paddingTop: 12 }}
               >
                 <View style={{ width: '55%' }}>
@@ -160,7 +247,12 @@ function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Lo
         )}
         <Pressable style={[st.row, center, { height: 34, gap: 4 }]} onPress={() => show(!details)}>
           <Text style={{ fontSize: 12, color: '#828282' }}>
-            {l
+            {l && isShop(l)
+              ? t(
+                  `${l.ids.length} items suggested · ${l.ids.filter((id) => !own(id)).length} to buy`,
+                  `${fa(l.ids.length)} تکه پیشنهادی · ${fa(l.ids.filter((id) => !own(id)).length)} برای خرید`,
+                )
+              : l
               ? t(l.ids.length + ' items suggested', l.ids.length + ' تکه پیشنهادی')
               : missing ?? t('Add a top, bottoms and shoes', 'یک بالاتنه، شلوار و کفش اضافه کن')}
           </Text>
@@ -168,6 +260,7 @@ function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Lo
         </Pressable>
         {details && (
           <Text style={{ paddingHorizontal: 18, textAlign: 'center', fontSize: 12 }}>
+            {l && isShop(l) && shopNote ? shopNote + ' ' : ''}
             {l?.reason || t('Suggestions use your own closet.', 'از لباس‌های خودت پیشنهاد می‌دهیم.')}
             {l && h.score(l)
               ? t(' · Harmony ', ' · هماهنگی ') + fa(Math.round(h.score(l)!.score * 100)) + '٪ (B3, ' + (h.score(l)!.ranOn === 'phone' ? t('on phone', 'روی گوشی') : t('on laptop', 'روی لپ‌تاپ')) + ')'
@@ -203,6 +296,7 @@ function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Lo
           onPress={() => {
             if (!l) return open();
             if (!saved) h.judged(l, 'kept');
+            if (!saved && isShop(l)) onShop?.(l);
             up((x) => (saved ? unsaveLook(x, saved.id) : saveLook(x, { ...l, title })));
           }}
         />
@@ -255,15 +349,69 @@ export default function Today() {
         .catch(() => {});
     else setFeed([]);
   }, [user]);
-  const results = useMemo(
+  // Ask for 6 looks beyond what is shown, so «more looks» appears only when there really are more.
+  const ahead = useMemo(
     () =>
-      styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, limit, seasonFor(weather), {
+      styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, limit + 6, seasonFor(weather), {
         weather,
         taste: s.profile.taste,
       }),
     [occ, s.wardrobe, s.profile.taste, weather, limit],
   );
+  const results = useMemo(() => (ahead.ok ? { ...ahead, looks: ahead.looks.slice(0, limit) } : ahead), [ahead, limit]);
+  const moreOwn = ahead.ok && ahead.looks.length > limit;
   useEffect(() => setLimit(6), [occ]);
+  const [shop, setShop] = useState<ShopProduct[]>([]);
+  useEffect(() => {
+    client.shops.products({ limit: 500 }).then((r) => setShop(r.products)).catch(() => {});
+  }, []);
+  // Shop pieces that can complete a look the closet cannot: per category, one per colour (real listings first, else the
+  // labelled sample catalogue). Saving or editing such a look bookmarks the piece to the wishlist.
+  const shopPool = useMemo(() => {
+    const product = new Map<string, ShopProduct>(), byCat: Partial<Record<Category, Garment[]>> = {};
+    for (const c of ['top', 'bottom', 'dress', 'layer', 'shoes', 'bag'] as Category[]) {
+      let pool = shop.filter((p) => p.category === c);
+      if (!pool.length) pool = sampleProducts().filter((p) => p.category === c);
+      const seen = new Set<string>();
+      byCat[c] = pool
+        .filter((p) => !seen.has(p.color) && !!seen.add(p.color))
+        .slice(0, 12)
+        .map((p) => {
+          const g = asGarment({ ...asWish(p), addedAt: today() });
+          product.set(g.id, p);
+          return g;
+        });
+    }
+    return { byCat, product };
+  }, [shop]);
+  const compose = (occasion: Occasion, n: number): Composed => {
+    const season = seasonFor(weather), ctx = { weather, taste: s.profile.taste };
+    const own = styleRules(s.wardrobe, { occasion, locked: [], excluded: [] }, n, season, ctx);
+    if (own.ok) return { looks: own.looks };
+    const need = own.missing ?? [];
+    if (!need.length) return { looks: [], missing: own.reason };
+    const extra = need.flatMap((c) => shopPool.byCat[c] ?? []);
+    const r = styleRules([...s.wardrobe, ...extra], { occasion, locked: [], excluded: [] }, n, season, ctx);
+    if (!r.ok || !r.looks.length) return { looks: [], missing: own.reason };
+    const used = [...new Set(r.looks.flatMap((l) => l.ids))].map((id) => shopPool.product.get(id)).filter((p): p is ShopProduct => !!p);
+    const label = used.some((p) => p.sample) ? 'فروشگاه نمونه؛ محصول واقعی نیست' : [...new Set(used.map((p) => p.shopLabel))].join('، ');
+    const names = need.map((c) => CATEGORIES[c]).join(' و ');
+    const note = s.wardrobe.length
+      ? `در کمدت ${names} نیست؛ برای خرید اضافه شد (${label}).` +
+        (need.includes('bottom') && s.wardrobe.filter((g) => g.category === 'top').length >= 2
+          ? ' اگر یکی از بالاتنه‌ها پیراهن یکسره یا ست است، دسته‌اش را در کمد درست کن.'
+          : '')
+      : `پیشنهاد از فروشگاه (${label})؛ لباس‌هایت را اضافه کن تا از کمد خودت بچینیم.`;
+    return { looks: r.looks, extra, note };
+  };
+  const stamp = [s.wardrobe.map((g) => g.id + g.category + g.color).join(','), shop.length, weather?.feelsC ?? '', s.profile.taste?.hidden.length ?? 0].join('|');
+  const fill = useMemo(() => {
+    if (results.ok) return null;
+    const r = compose(occ, limit + 6);
+    return r.looks.length ? { looks: r.looks.slice(0, limit), extra: r.extra, note: r.note, more: r.looks.length > limit } : null;
+  }, [results, stamp, occ, limit]);
+  const bookmarkShop = (l: Look) =>
+    up((x) => l.ids.reduce((acc, id) => { const p = shopPool.product.get(id); return p && !isBookmarked(acc, p) ? bookmark(acc, p) : acc; }, x));
   // Why no look: name the missing piece; two or more tops and no bottom often means a dress or set was saved as a top.
   const missing = useMemo(() => {
     if (results.ok || !s.wardrobe.length) return undefined;
@@ -289,26 +437,32 @@ export default function Today() {
     return [...cold.looks, ...results.looks.filter((l) => !cold.looks.some((a) => lookKey(a.ids) === lookKey(l.ids)))];
   }, [results, occ, s.wardrobe, weather, s.profile.taste]);
   const plans = s.plan.filter((p) => p.date === today());
-  const suggestions = useMemo(
-    () =>
-      (['work', 'cafe', 'party', 'gym', 'travel'] as Occasion[])
-        .filter((o) => o !== occ)
-        .flatMap((o) => {
-          const r = styleRules(s.wardrobe, { occasion: o, locked: [], excluded: [] }, 3, seasonFor(weather), {
-            weather,
-            taste: s.profile.taste,
-          });
-          return r.ok && r.looks.length ? [{ occasion: o, looks: r.looks }] : [];
-        }),
-    [s.wardrobe, occ, weather, s.profile.taste],
-  );
+  // Endless feed: cycle the scenarios; a scenario whose occasion appeared before shows the next looks, not the same ones.
+  const [shown, setShown] = useState(3);
+  const feedCards = useMemo(() => {
+    const seen: Partial<Record<Occasion, number>> = { [occ]: Math.ceil(limit / 2) }; // the top card already shows these
+    return Array.from({ length: shown }, (_, k) => {
+      const scene = SCENES[k % SCENES.length];
+      const offset = seen[scene.occasion] ?? 0;
+      seen[scene.occasion] = offset + 1;
+      return { k, scene, offset };
+    });
+  }, [shown, occ, limit]);
 
   const { dir, t, bottom } = useFrame(),
     count = s.wardrobe.length,
     h = new Date().getHours();
   return (
     <View style={{ flex: 1, direction: dir, backgroundColor: 'white' }}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 210 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 210 }}
+        scrollEventThrottle={250}
+        onScroll={(e) => {
+          const { layoutMeasurement: l, contentOffset: o, contentSize: c } = e.nativeEvent;
+          if (l.height + o.y > c.height - 900) setShown((n) => (n < 30 ? n + 3 : n));
+        }}
+      >
         <Header />
         <View style={[st.row, { height: 96, paddingHorizontal: 16 }]}>
           <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 19, fontWeight: '500' }}>
@@ -394,10 +548,13 @@ export default function Today() {
         <Outfit
           key={occ}
           occasion={occ}
-          looks={looks}
+          looks={fill ? fill.looks : looks}
           missing={missing}
+          extra={fill?.extra}
+          shopNote={fill?.note}
+          onShop={bookmarkShop}
           onChoose={() => show(!choose)}
-          onMore={results.ok && results.looks.length >= limit ? () => setLimit((n) => n + 6) : undefined}
+          onMore={(fill ? fill.more : moreOwn) ? () => setLimit((n) => n + 6) : undefined}
         />
         {!!s.profile.taste?.hidden.length && (
           <Pill
@@ -406,9 +563,10 @@ export default function Today() {
             onPress={() => up((x) => ({ ...x, profile: { ...x.profile, taste: { ...x.profile.taste!, hidden: [] } } }))}
           />
         )}
-        {suggestions.map((a) => (
-          <Outfit key={a.occasion} occasion={a.occasion} looks={a.looks} />
+        {feedCards.map((c) => (
+          <SceneCard key={c.k} index={c.k} scene={c.scene} offset={c.offset} compose={compose} stamp={stamp} onShop={bookmarkShop} />
         ))}
+        {shown < 30 && <ActivityIndicator style={{ marginVertical: 24 }} color="#999" />}
         <View style={{ marginTop: count < 10 ? 180 : 0 }} />
         <Row
           title={t('Calendar', 'تقویم')}
