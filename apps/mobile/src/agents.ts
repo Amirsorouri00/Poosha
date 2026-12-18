@@ -96,6 +96,7 @@ export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, r
   const rungs = ladder(id, TIER, { phone: phoneReady(id), laptop: await laptop() });
   const callId = uid();
   let from: Rung | undefined, res: AgentResult<T> | null = null;
+  const why: Record<string, string> = {}; // logged, so a fallback can be read later (an error, or a low answer)
   for (const rung of rungs) {
     const t0 = Date.now();
     try {
@@ -108,19 +109,30 @@ export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, r
       } else if (rules) {
         res = { output: rules(), confidence: 0, model: 'rules', ms: Date.now() - t0, ranOn: 'rules' };
       }
-    } catch { res = null; }
+    } catch (e) {
+      res = null;
+      why[rung] = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+    }
     if (res && (rung === 'rules' || res.confidence >= spec.threshold)) break;
+    if (res && !why[rung]) why[rung] = `low ${res.confidence.toFixed(2)}`;
     // The laptop holds the same model as the phone: asking it again gives the same low answer, only slower.
     if (res && rung === 'phone' && laptopVersion.get(id) === versionOf(res.model)) break;
     from = from ?? rung;
     if (rung !== 'rules') res = res && res.confidence < spec.threshold ? res : null; // keep a low answer in case nothing better comes
   }
-  if (!res) throw new Error('این کار الان انجام نمی‌شود');
+  if (!res) {
+    void enqueue({
+      kind: 'call', call_id: callId, device: await device(), agent: id, model: 'none', ran_on: 'rules', tier: TIER, fallback_from: from ?? '',
+      input_fp: fingerprint(input), output: { failed: true }, confidence: 0, ms: 0, app: APP, ts: Date.now() / 1000, edit: { why },
+    });
+    throw new Error('این کار الان انجام نمی‌شود');
+  }
   if (from && from !== res.ranOn) res.fallbackFrom = from;
+  delete why[res.ranOn];
   void enqueue({
     kind: 'call', call_id: callId, device: await device(), agent: id, model: res.model.slice(0, 160), ran_on: res.ranOn, tier: TIER,
     fallback_from: res.fallbackFrom ?? '', input_fp: fingerprint(input), output: safeOutput(res.output), confidence: res.confidence,
-    ms: res.ms, app: APP, ts: Date.now() / 1000,
+    ms: res.ms, app: APP, ts: Date.now() / 1000, ...(Object.keys(why).length ? { edit: { why } } : {}),
   });
   return { ...res, callId };
 }

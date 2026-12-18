@@ -15,7 +15,7 @@ import { pending, photoData } from '../src/intake';
 import { Bar } from '../src/social';
 import { C, Pill } from '../src/ui';
 
-type Box = { x: number; y: number; w: number; h: number; category?: string }; // fractions of the photo
+type Box = { x: number; y: number; w: number; h: number; category?: string; p?: number; also?: string[] }; // fractions of the photo
 const COLORS = ['#e0457b', '#2e7dd7', '#e08a1e', '#2e9d5b', '#8a4fd8', '#444'];
 
 export default function Select() {
@@ -31,8 +31,9 @@ export default function Select() {
     found.current = null;
     setFinding('در حال پیدا کردن لباس‌ها…');
     try {
-      const r = await runAgent<{ boxes: DetBox[] }>('a1-detector', { image: await photoData(uri) });
-      const b = tidyBoxes(r.output.boxes).map(({ x, y, w, h, category }) => ({ x, y, w, h, category }));
+      // threshold 0.2: tidyBoxes keeps a box below 0.28 only when several categories agree on it
+      const r = await runAgent<{ boxes: DetBox[] }>('a1-detector', { image: await photoData(uri), thresh: 0.2 });
+      const b = tidyBoxes(r.output.boxes).map(({ x, y, w, h, category, p, also }) => ({ x, y, w, h, category, p, also }));
       found.current = { callId: r.callId, boxes: b };
       setBoxes((prev) => (prev.length ? prev : b));
       setFinding(
@@ -127,6 +128,7 @@ export default function Select() {
       }
       pending.uris = uris;
       pending.seeds = undefined;
+      pending.hints = boxes.map((b) => (b.category && b.p ? { category: b.category, p: b.p, also: b.also } : undefined));
       pending.multi = true;
       router.replace('/review');
     } catch (e) {

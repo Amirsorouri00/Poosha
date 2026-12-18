@@ -10,6 +10,7 @@ import {
   inventoryKind,
   inventoryKinds,
   inventoryFields,
+  CATEGORIES,
   COLORS,
   OCCASIONS,
   type Occasion,
@@ -35,7 +36,9 @@ type Job = {
   id: string;
   uri: string;
   seed?: Partial<Garment>;
+  hint?: { category: string; p: number; also?: string[] }; // A1, from the whole photo
   status: 'queued' | 'working' | 'ready' | 'error';
+  reading?: boolean; // A3 is still reading category and colour: saving now would keep the first guess
   out?: Processed;
   draft: Partial<Garment>;
   look?: Look;
@@ -100,6 +103,7 @@ export default function Review() {
       id: `${Date.now()}-${i}`,
       uri,
       seed: pending.seeds?.[i],
+      hint: pending.multi ? pending.hints?.[i] : undefined,
       status: 'queued',
       draft: {},
     })),
@@ -116,18 +120,23 @@ export default function Review() {
         try {
           const out = await processPhoto(j.uri);
           const a = out.analysis;
-          const learned = !j.seed?.category ? predict(s.labels, out.features) : undefined;
-          const category = j.seed?.category ?? learned ?? a.category;
+          // A1 saw the whole photo (a dress next to a jacket), so its confident category beats a reading of the crop alone.
+          // 0.35: at that score A1's category was right 85% of the time on 400 test flat-lays.
+          const hinted = j.hint && j.hint.p >= 0.35 && j.hint.category in CATEGORIES ? (j.hint.category as Garment['category']) : undefined;
+          const learned = !j.seed?.category && !hinted ? predict(s.labels, out.features) : undefined;
+          const category = j.seed?.category ?? hinted ?? learned ?? a.category;
+          const colour = (multi && a.boxColor) || a.color;
           patch(j.id, {
             status: 'ready',
+            reading: !j.seed?.category,
             learned: !!learned,
-            open: jobs.length === 1 || (!learned && !j.seed?.category && (!a.ok || a.categoryConfidence < 0.6)),
+            open: jobs.length === 1 || (!learned && !hinted && !j.seed?.category && (!a.ok || a.categoryConfidence < 0.6)),
             out,
             look: out.cutout && a.confidence >= 0.45 ? 'cut' : 'photo',
             draft: {
-              name: draftName(category, j.seed?.color ?? a.color),
+              name: draftName(category, j.seed?.color ?? colour),
               category,
-              color: a.color,
+              color: colour,
               season: 'all',
               occasions: ['daily'],
               ...Object.fromEntries(Object.entries(j.seed ?? {}).filter(([, v]) => v !== undefined)),
@@ -138,24 +147,47 @@ export default function Review() {
           if (!j.seed?.category) {
             try {
               const img = out.cutout ?? (await photoData(j.uri));
-              type A3 = Record<'category' | 'color' | 'season' | 'style', { value: string; p: number }>;
-              const r = await runAgent<A3>('a3-attributes', { image: img });
+              type A3 = Record<'category' | 'color' | 'season' | 'style', { value: string; p: number; alternatives?: [string, number][] }>;
+              // At most 20 s (the laptop can be slow while it trains); after that the first guess stays and Save is free.
+              const r = await Promise.race([
+                runAgent<A3>('a3-attributes', { image: img }),
+                new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 20_000)),
+              ]);
               if (r.ranOn !== 'rules') {
                 const o = r.output;
+                // A crop of a multi-garment photo: when A3's category is one A1 also proposed for this box, two models agree,
+                // so 30% is enough (else the outline rule decides, and it reads a pair of sandals as two trouser legs).
+                const a3cat = o.category.value === 'jewelry' ? 'accessory' : o.category.value;
+                const backed = !!multi && !!j.hint && (j.hint.category === a3cat || !!j.hint.also?.includes(a3cat));
                 const fields: Partial<Garment> =
-                  o.category.value === 'not_clothing' || o.category.p < 0.6 ? {} : o.category.value === 'jewelry' ? { category: 'accessory', detail: 'jewelry' } : { category: o.category.value as Garment['category'] };
-                if (o.color.p >= 0.45) fields.color = o.color.value;
+                  o.category.value === 'not_clothing' || o.category.p < (backed ? 0.3 : 0.6) ? {} : o.category.value === 'jewelry' ? { category: 'accessory', detail: 'jewelry' } : { category: o.category.value as Garment['category'] };
+                // A crop: A3 learned from single studio photos and reads the floor around a piece (white for black sandals at
+                // 83%), so the colour is one of those covering 25%+ of the box (which ignores the floor), the one A3 rates
+                // highest: black sandals with beige insoles are box beige 42% / black 37%, A3 white 65% / black 24%.
+                // Otherwise the on-device colour is measured on the cut-out; when the cut-out failed (beige on a light floor) it
+                // measured the floor too, so A3's reading is the better one even when unsure.
+                const a3p = (c: string) => (c === o.color.value ? o.color.p : o.color.alternatives?.find(([k]) => k === c)?.[1] ?? 0);
+                if (multi && a.boxColors?.length) fields.color = [...a.boxColors].sort((x, y) => a3p(y) - a3p(x))[0];
+                else if (multi && a.boxColor) fields.color = a.boxColor;
+                else if (o.color.p >= 0.45) fields.color = o.color.value;
+                else if (!(a.ok && out.cutout) && o.color.p >= 0.15) fields.color = o.color.value;
                 if (o.season.p >= 0.6) fields.season = (o.season.value === 'summer' || o.season.value === 'winter' ? o.season.value : 'all') as Season;
+                if (hinted) {
+                  delete fields.category; // A1's category stays; A3 adds colour and season
+                  delete fields.detail;
+                }
                 patch(j.id, (x) => ({
-                  open: x.open || (!fields.category && !learned),
+                  open: x.open || (!fields.category && !learned && !hinted),
                   agent: { callId: r.callId, said: { ...fields }, ranOn: r.ranOn },
-                  draft: x.confirmed ? x.draft : { ...x.draft, ...(learned ? { color: fields.color ?? x.draft.color } : fields), name: draftName((learned ?? fields.category ?? x.draft.category)!, fields.color ?? x.draft.color!) },
-                  readBy: x.readBy ?? `A3 (${r.ranOn === 'phone' ? 'روی گوشی' : 'لپ‌تاپ'}، ${fa(Math.round(r.confidence * 100))}٪)`,
+                  draft: x.confirmed ? x.draft : { ...x.draft, ...(learned ? { color: fields.color ?? x.draft.color } : fields), name: draftName((hinted ?? learned ?? fields.category ?? x.draft.category)!, fields.color ?? x.draft.color!) },
+                  readBy: x.readBy ?? `${hinted ? `A1 دسته (${fa(Math.round(j.hint!.p * 100))}٪) · ` : backed && fields.category ? 'دسته: A1 و A3 هم‌نظر · ' : ''}A3 (${r.ranOn === 'phone' ? 'روی گوشی' : 'لپ‌تاپ'}، ${fa(Math.round(r.confidence * 100))}٪)`,
                   aiError: o.category.value === 'not_clothing' ? 'به نظر لباس نیست؛ دسته را خودت انتخاب کن.' : x.aiError,
                 }));
               }
             } catch {
               // laptop away and no phone model: the on-device rules result stays
+            } finally {
+              patch(j.id, { reading: false });
             }
           }
         } catch {
@@ -287,6 +319,7 @@ export default function Review() {
     pending.uris = [];
     pending.seeds = undefined;
     pending.multi = undefined;
+    pending.hints = undefined;
     router.dismissTo('/closet');
   };
   return (
@@ -579,8 +612,10 @@ export default function Review() {
       </ScrollView>
       <View style={{ position: 'absolute', bottom: 30, left: 16, right: 16 }}>
         <Pill
-          title={done < jobs.length ? 'کمی صبر کن…' : t('Add to Closet', `افزودن ${fa(ready.length)} لباس به کمد`)}
-          disabled={busy || jobs.some((j) => j.filling) || !ready.length || done < jobs.length}
+          title={
+            done < jobs.length ? 'کمی صبر کن…' : jobs.some((j) => j.reading) ? 'در حال خواندن دسته و رنگ…' : t('Add to Closet', `افزودن ${fa(ready.length)} لباس به کمد`)
+          }
+          disabled={busy || jobs.some((j) => j.filling || j.reading) || !ready.length || done < jobs.length}
           onPress={save}
         />
       </View>

@@ -22,7 +22,10 @@ const FILES: Record<string, string[]> = {
   'a1-detector': ['phone.pte'],
   'a4-embedder': ['phone.pte'],
 };
-const MANIFEST = 'poosha.phoneAgents';
+// v2: files are cached per version (the version is in the URL path). The first list cached every update under the first
+// version's file, so the phone ran old weights under a new version; it is dropped once and its files deleted.
+const MANIFEST = 'poosha.phoneAgents.v2';
+const OLD_MANIFEST = 'poosha.phoneAgents';
 type Entry = { version: string; trained?: string; paths: Record<string, string> };
 
 let rne: RNE | null = null;
@@ -38,6 +41,18 @@ export async function initPhoneAgents() {
   }
   rne.setTelemetryEnabled(false); // no download analytics to the library's vendor
   const want = PHONE.filter((id) => ladder(id, TIER, { phone: true, laptop: false })[0] === 'phone');
+  const old = await AsyncStorage.getItem(OLD_MANIFEST);
+  if (old) {
+    for (const e of Object.values(JSON.parse(old) as Record<string, Entry>))
+      for (const p of Object.values(e.paths)) {
+        try {
+          new File(p.startsWith('file://') ? p : 'file://' + p).delete();
+        } catch {
+          // already gone
+        }
+      }
+    await AsyncStorage.removeItem(OLD_MANIFEST);
+  }
   const manifest: Record<string, Entry> = JSON.parse((await AsyncStorage.getItem(MANIFEST)) ?? '{}');
   for (const id of want) if (manifest[id]) register(id, manifest[id]);
   phoneCachedRegistered();

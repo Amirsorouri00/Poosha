@@ -95,28 +95,80 @@ class DS(torch.utils.data.Dataset):
                 bx[:, [0, 2]] = (bx[:, [0, 2]] - round(ox)).clip(0, im.width)
                 bx[:, [1, 3]] = (bx[:, [1, 3]] - round(oy)).clip(0, im.height)
                 bx = bx[((bx[:, 2] - bx[:, 0]) > 4) & ((bx[:, 3] - bx[:, 1]) > 4)]
-        lb, r, px, py = letterbox(im)
-        bx[:, :4] *= r
-        bx[:, [0, 2]] += px
-        bx[:, [1, 3]] += py
-        heat = np.zeros((len(CLASSES), G, G), np.float32)
-        size = np.zeros((2, G, G), np.float32)
-        off = np.zeros((2, G, G), np.float32)
-        mask = np.zeros((G, G), np.float32)
-        ys, xs = np.mgrid[0:G, 0:G].astype(np.float32)
-        # bigger boxes first, so a small box on top of a big one keeps its centre
-        for x0, y0, x1, y1, c in sorted(bx.tolist(), key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])):
-            w, h = (x1 - x0) / STRIDE, (y1 - y0) / STRIDE
-            cx, cy = (x0 + x1) / 2 / STRIDE, (y0 + y1) / 2 / STRIDE
-            ix, iy = min(G - 1, int(cx)), min(G - 1, int(cy))
-            sxg, syg = max(0.54 * w / 6, 0.5), max(0.54 * h / 6, 0.5)  # TTFNet-style elliptical gaussian
-            g = np.exp(-((xs - ix) ** 2 / (2 * sxg ** 2) + (ys - iy) ** 2 / (2 * syg ** 2)))
-            heat[int(c)] = np.maximum(heat[int(c)], g)
-            size[:, iy, ix] = (math.log(max(w, 0.25)), math.log(max(h, 0.25)))
-            off[:, iy, ix] = (cx - ix, cy - iy)
-            mask[iy, ix] = 1
-        return to_tensor(lb), torch.from_numpy(heat), torch.from_numpy(size), torch.from_numpy(off), torch.from_numpy(mask), \
-            torch.tensor([iid, r, px, py], dtype=torch.float64)
+        return encode(im, bx, iid)
+
+
+def encode(im, bx, iid):
+    """Photo + boxes (photo pixels) -> network input and CenterNet targets (shared by Fashionpedia and flat-lays)."""
+    lb, r, px, py = letterbox(im)
+    bx[:, :4] *= r
+    bx[:, [0, 2]] += px
+    bx[:, [1, 3]] += py
+    heat = np.zeros((len(CLASSES), G, G), np.float32)
+    size = np.zeros((2, G, G), np.float32)
+    off = np.zeros((2, G, G), np.float32)
+    mask = np.zeros((G, G), np.float32)
+    ys, xs = np.mgrid[0:G, 0:G].astype(np.float32)
+    # bigger boxes first, so a small box on top of a big one keeps its centre
+    for x0, y0, x1, y1, c in sorted(bx.tolist(), key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])):
+        w, h = (x1 - x0) / STRIDE, (y1 - y0) / STRIDE
+        cx, cy = (x0 + x1) / 2 / STRIDE, (y0 + y1) / 2 / STRIDE
+        ix, iy = min(G - 1, int(cx)), min(G - 1, int(cy))
+        sxg, syg = max(0.54 * w / 6, 0.5), max(0.54 * h / 6, 0.5)  # TTFNet-style elliptical gaussian
+        g = np.exp(-((xs - ix) ** 2 / (2 * sxg ** 2) + (ys - iy) ** 2 / (2 * syg ** 2)))
+        heat[int(c)] = np.maximum(heat[int(c)], g)
+        size[:, iy, ix] = (math.log(max(w, 0.25)), math.log(max(h, 0.25)))
+        off[:, iy, ix] = (cx - ix, cy - iy)
+        mask[iy, ix] = 1
+    return to_tensor(lb), torch.from_numpy(heat), torch.from_numpy(size), torch.from_numpy(off), torch.from_numpy(mask), \
+        torch.tensor([iid, r, px, py], dtype=torch.float64)
+
+
+class FlatDS(torch.utils.data.Dataset):
+    """Synthetic flat-lays (flatlay.py). fixed=True gives the same photos every time (validation), ids from id0."""
+    def __init__(self, n, fixed=False, id0=10_000_000):
+        import flatlay
+        self.index, self.n, self.fixed, self.id0 = flatlay.load_cuts(), n, fixed, id0
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, i):
+        import flatlay  # imported here: data-loader workers cannot be handed a module
+        rng = random.Random(self.id0 + i) if self.fixed else random.Random()
+        im, bx = flatlay.compose(self.index, rng)
+        if not self.fixed and random.random() < 0.5:
+            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+            bx[:, [0, 2]] = im.width - bx[:, [2, 0]]
+        return encode(im, bx, self.id0 + i)
+
+
+def flat_val(n=600):
+    """A fixed set of synthetic flat-lays and its ground truth in Fashionpedia ids (so evaluate()'s MAP applies)."""
+    rep_id = {0: 0, 1: 6, 2: 10, 3: 3, 4: 23, 5: 24, 6: 13}
+    ds = FlatDS(n, fixed=True)
+    ann_file = DATA / "flatlay-val.json"
+    if not ann_file.exists():
+        import flatlay
+        imgs, anns = [], []
+        for i in range(n):
+            im, bx = flatlay.compose(ds.index, random.Random(ds.id0 + i))
+            imgs.append({"id": ds.id0 + i, "width": im.width, "height": im.height, "file_name": ""})
+            for x0, y0, x1, y1, c in bx.tolist():
+                anns.append({"id": len(anns) + 1, "image_id": ds.id0 + i, "category_id": rep_id[int(c)], "bbox": [x0, y0, x1 - x0, y1 - y0],
+                             "area": (x1 - x0) * (y1 - y0), "iscrowd": 0})
+        ann_file.write_text(json.dumps({"images": imgs, "annotations": anns}))
+    return ds, ann_file
+
+
+def probe(model, path, dev):
+    """Boxes on one local test photo, for the log only (the photo is not saved or sent anywhere)."""
+    im = Image.open(path).convert("RGB")
+    lb, r, px, py = letterbox(im)
+    with torch.no_grad():
+        res = decode(*[t.cpu() for t in PhoneDetector(model).eval()(to_tensor(lb).unsqueeze(0).to(dev))], k=20, thresh=0.25)[0]
+    return [(CLASSES[c], round(s, 2), [round((x0 - px) / r / im.width, 2), round((y0 - py) / r / im.height, 2),
+                                         round((x1 - px) / r / im.width, 2), round((y1 - py) / r / im.height, 2)]) for x0, y0, x1, y1, s, c in res]
 
 
 class Detector(nn.Module):
@@ -224,6 +276,10 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--limit", type=int, default=0, help="use only N training photos (smoke test)")
     ap.add_argument("--version", default="0.1")
+    ap.add_argument("--init", default="", help="start from these weights (fine-tune)")
+    ap.add_argument("--flatlay", type=int, default=0, help="add N synthetic flat-lays per epoch and score them too")
+    ap.add_argument("--fp-per-epoch", type=int, default=0, help="sample N Fashionpedia photos per epoch (0 = all)")
+    ap.add_argument("--probe", default="", help="a local photo whose boxes are logged after each epoch")
     a = ap.parse_args()
     dev = device()
     tr_imgs, tr_boxes = load_split(FP / "instances_attributes_train2020.json", find_dir("train"))
@@ -231,10 +287,24 @@ def main():
     if a.limit:
         random.seed(0); random.shuffle(tr_imgs); tr_imgs = tr_imgs[: a.limit]
     log(f"train {len(tr_imgs)} photos, val {len(va_imgs)} photos, device {dev}")
-    tl = torch.utils.data.DataLoader(DS(tr_imgs, tr_boxes, True), batch_size=a.batch, shuffle=True, num_workers=8,
-                                     drop_last=True, persistent_workers=True)
+    train_ds = DS(tr_imgs, tr_boxes, True)
+    if a.flatlay or a.fp_per_epoch:
+        n_fp = a.fp_per_epoch or len(tr_imgs)
+        both = torch.utils.data.ConcatDataset([train_ds, FlatDS(max(1, a.flatlay))])
+        w = torch.cat([torch.full((len(tr_imgs),), n_fp / len(tr_imgs)), torch.full((max(1, a.flatlay),), 1.0 if a.flatlay else 0.0)])
+        sampler = torch.utils.data.WeightedRandomSampler(w, num_samples=n_fp + a.flatlay, replacement=True)
+        tl = torch.utils.data.DataLoader(both, batch_size=a.batch, sampler=sampler, num_workers=8, drop_last=True, persistent_workers=True)
+        log(f"per epoch: {n_fp} Fashionpedia + {a.flatlay} synthetic flat-lays")
+    else:
+        tl = torch.utils.data.DataLoader(train_ds, batch_size=a.batch, shuffle=True, num_workers=8, drop_last=True, persistent_workers=True)
+    fv = flat_val() if a.flatlay else None
+    fl = torch.utils.data.DataLoader(fv[0], batch_size=32, num_workers=6) if fv else None
     vl = torch.utils.data.DataLoader(DS(va_imgs, va_boxes, False), batch_size=32, num_workers=6)
-    model = Detector().to(dev)
+    model = Detector(pretrained=not a.init)
+    if a.init:
+        model.load_state_dict(torch.load(a.init, map_location="cpu"))
+        log(f"fine-tuning from {a.init}")
+    model = model.to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     steps = a.epochs * len(tl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=steps, pct_start=max(0.05, 3 / steps))
@@ -261,15 +331,25 @@ def main():
         model.eval()
         r = evaluate(model, vl, FP / "instances_attributes_val2020.json", dev)
         log(f"epoch {ep + 1}: val mAP {r['map']} AP50 {r['ap50']} per class {r['per_class_ap50']}")
-        if r["ap50"] > best:
-            best = r["ap50"]
+        score = r["ap50"]
+        if fl:
+            f = evaluate(model, fl, fv[1], dev)
+            log(f"epoch {ep + 1}: flat-lay val mAP {f['map']} AP50 {f['ap50']} per class {f['per_class_ap50']}")
+            score = (r["ap50"] + f["ap50"]) / 2  # both photo kinds count
+            r = {**r, "flat_ap50": f["ap50"], "flat_map": f["map"]}
+        if a.probe:
+            log(f"epoch {ep + 1}: probe {probe(model, a.probe, dev)}")
+        if score > best:
+            best = score
             torch.save(model.state_dict(), out / "model.pt")
             write_card("a1-detector", version=a.version, base="mobilenetv4_conv_small (timm, Apache-2.0) + CenterNet-style head",
                        licence="Fashionpedia CC BY 4.0 (reported); backbone Apache-2.0", classes=CLASSES, input=f"{S}x{S} letterbox on white",
-                       test={"val_photos": len(va_imgs), "map": r["map"], "ap50": r["ap50"], **{f"ap50_{k}": v for k, v in r["per_class_ap50"].items()}},
+                       test={"val_photos": len(va_imgs), "map": r["map"], "ap50": r["ap50"], **{f"ap50_{k}": v for k, v in r["per_class_ap50"].items()},
+                             **({"flatlay_val_photos": len(fv[0]), "flatlay_ap50": r["flat_ap50"], "flatlay_map": r["flat_map"]} if fv else {})},
                        epochs=ep + 1, train_photos=len(tr_imgs),
-                       note="Fashionpedia is mostly people wearing clothes (street, runway); flat-lays and hanger photos are less familiar.")
-    log(f"done, best val AP50 {best}")
+                       note=("Fine-tuned with synthetic flat-lays (Polyvore cut-outs on plain backgrounds; licence unclear, prototype only)."
+                             if a.flatlay else "Fashionpedia is mostly people wearing clothes (street, runway); flat-lays and hanger photos are less familiar."))
+    log(f"done, best score {best}")
 
 
 if __name__ == "__main__":

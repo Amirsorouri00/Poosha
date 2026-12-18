@@ -249,6 +249,8 @@ def agents():
     out = []
     for d in sorted(AGENTS.glob("*/card.json")):
         c = json.loads(d.read_text())
+        if c.get("id") != d.parent.name:  # a backup (a1-detector-0.1-...) carries the live id; only the live folder is served
+            continue
         out.append({k: c.get(k) for k in ("id", "version", "trained", "task", "licence", "runs_on", "test", "size_mb", "thresholds", "phone_pte_mb")} | {"served": c["id"] in HANDLERS})
     return {"agents": out}
 
@@ -276,10 +278,14 @@ PHONE_FILES = {"phone.pte", "labels.json"}
 
 
 @app.get("/agents/{agent_id}/files/{name}")
-def phone_file(agent_id: str, name: str):
+@app.get("/agents/{agent_id}/files/{version}/{name}")
+def phone_file(agent_id: str, name: str, version: str = ""):
     from fastapi.responses import FileResponse
-    if not card(agent_id):
+    c = card(agent_id)
+    if not c:
         raise HTTPException(404, "عامل پیدا نشد")
+    if version and version != str(c.get("version")):  # the phone would cache these weights under the wrong version
+        raise HTTPException(409, "نسخه‌ی این مدل عوض شده است")
     if name == "tokenizer.json" and agent_id in {"b1-router", "b9-moderation"}:
         from common import WEIGHTS
         return FileResponse(WEIGHTS / "multilingual-e5-small/tokenizer.json")

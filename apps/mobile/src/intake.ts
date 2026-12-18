@@ -3,7 +3,8 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 import { shape } from '@poosha/core/learning';
-import { analyze } from '@poosha/core/vision';
+import { analyze, analyzeWith, boxColor, cutoutFromAlpha, maskColors, type Analysis } from '@poosha/core/vision';
+import { PooshaLift } from '../modules/poosha-lift';
 import { prettify } from '@poosha/core/prettify';
 import { File, Paths } from 'expo-file-system';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
@@ -21,6 +22,9 @@ export interface Processed {
     reason?: string;
     confidence: number;
     color: string;
+    /** colour of the box ignoring its background (for crops of a multi-garment photo), and every colour covering 25%+ */
+    boxColor?: string;
+    boxColors?: string[];
     category: Category;
     categoryConfidence: number;
   };
@@ -139,7 +143,11 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const jpg = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
   const dec = UPNG.decode(b64ToBytes(png.base64!).buffer as ArrayBuffer);
   const rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
-  const a = analyze({ width: dec.width, height: dec.height, data: rgba });
+  const img = { width: dec.width, height: dec.height, data: rgba };
+  const lifted = await lift(png.uri, dec.width, dec.height);
+  const a = lifted ? analyzeWith(img, lifted) : analyze(img);
+  // With a mask the colours are measured on the garment alone; without one, on the box minus its background.
+  const box = lifted ? (({ ranked }) => ({ color: ranked[0]?.color, ranked }))({ ranked: maskColors(img, lifted.mask) }) : boxColor(img);
   let cutout: string | null = null,
     pretty: string | null = null;
   if (a.image) {
@@ -156,15 +164,42 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
       reason: a.cutout.reason,
       confidence: a.cutout.confidence,
       color: a.color,
+      boxColor: box?.color,
+      boxColors: box?.ranked.filter((c) => c.share >= 0.25).map((c) => c.color),
       category: a.category,
       categoryConfidence: a.categoryConfidence,
     },
   };
 }
 
-/** Photos picked in the add sheet, handed to the review screen. */
-/** multi: crops from one photo of several clothes (review offers to complete hidden parts). */
-export const pending: { uris: string[]; seeds?: Partial<Garment>[]; multi?: boolean } = { uris: [] };
+/**
+ * Apple's subject lift on the phone (iOS 17+, development build): a mask for the photo at uri, or null where the native
+ * module is missing or finds nothing, and the rules cut-out runs instead. It tells a beige jacket from a light grey
+ * floor, which the rules cut-out cannot.
+ */
+async function lift(uri: string, W: number, H: number): Promise<Analysis['cutout'] | null> {
+  if (!PooshaLift) return null;
+  try {
+    const r = await PooshaLift.lift(uri);
+    if (!r) return null;
+    const f = new File(r.uri);
+    const dec = UPNG.decode((await f.bytes()).buffer as ArrayBuffer);
+    f.delete();
+    if (dec.width !== W || dec.height !== H) return null;
+    const px = new Uint8Array(UPNG.toRGBA8(dec)[0]), alpha = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) alpha[i] = px[i * 4 + 3];
+    const c = cutoutFromAlpha(alpha, W, H);
+    return c.ok ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Photos picked in the add sheet, handed to the review screen. multi: crops from one photo of several clothes (review
+ * offers to complete hidden parts); hints: A1's category per crop, read only when multi is set.
+ */
+export const pending: { uris: string[]; seeds?: Partial<Garment>[]; multi?: boolean; hints?: ({ category: string; p: number; also?: string[] } | undefined)[] } = { uris: [] };
 
 /**
  * Product link → the shop's own page read on this phone (no Poosha server needed) → product photo saved to

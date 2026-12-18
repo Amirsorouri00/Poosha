@@ -7,6 +7,7 @@
 
 The log is read by scripts/agent-report.mjs to measure each agent after real use.
 """
+import threading
 import time
 
 import httpx
@@ -68,12 +69,17 @@ class LogBatch(BaseModel):
     events: list[LogEvent] = Field(max_length=200)
 
 
+_log_lock = threading.Lock()
+
+
 @router.post("/log")
 def log(body: LogBatch):
     # Outputs are small JSON (labels, ids, boxes); a big one means someone sent a photo. Cut it.
     # A phone resends its queue when a reply is lost, so an event already stored is skipped.
     key = lambda kind, call_id, device, outcome: (kind, call_id, device, outcome if kind == "outcome" else "")
-    with Session() as s:
+    # One batch at a time: two copies of the same batch arriving together (a resend, or a dev reload's second log
+    # module) would each check before the other stored, and both be kept.
+    with _log_lock, Session() as s:
         ids = {e.call_id for e in body.events}
         seen = {key(*r) for r in s.query(AgentLog.kind, AgentLog.call_id, AgentLog.device, AgentLog.outcome)
                 .filter(AgentLog.call_id.in_(ids))} if ids else set()
@@ -104,14 +110,16 @@ async def list_agents():
 
 
 @router.get("/{agent_id}/files/{name}")
-async def phone_file(agent_id: str, name: str):
-    """Model files for on-device agents (development build), streamed from the laptop's agents service."""
+@router.get("/{agent_id}/files/{version}/{name}")
+async def phone_file(agent_id: str, name: str, version: str = ""):
+    """Model files for on-device agents (development build), streamed from the laptop's agents service. With a version
+    the agents service refuses a file that is not that version (409)."""
     from fastapi.responses import Response
     if name not in {"phone.pte", "labels.json", "tokenizer.json"}:
         raise HTTPException(404, "فایل پیدا نشد")
     try:
         async with httpx.AsyncClient(timeout=120) as client:
-            res = await client.get(f"{URL()}/agents/{agent_id}/files/{name}")
+            res = await client.get(f"{URL()}/agents/{agent_id}/files/" + (f"{version}/" if version else "") + name)
     except httpx.HTTPError:
         raise HTTPException(503, "سرویس عامل‌ها روی لپ‌تاپ روشن نیست")
     if res.status_code != 200:

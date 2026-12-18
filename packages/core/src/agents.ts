@@ -74,6 +74,8 @@ export function tierOf(d: { totalMemory?: number | null; os?: string | null; mod
 export type AgentLogCall = {
   kind: 'call'; call_id: string; device: string; agent: AgentId; model: string; ran_on: Rung; tier: Tier;
   fallback_from: string; input_fp: string; output: unknown; confidence: number; ms: number; app: string; ts: number;
+  /** why: per rung that did not answer, its error or 'low <confidence>' (stored in the log's edit column) */
+  edit?: { why: Record<string, string> };
 };
 export type Outcome = 'kept' | 'edited' | 'deleted' | 'regenerated' | 'error';
 export type AgentLogOutcome = {
@@ -102,7 +104,8 @@ export function safeOutput(o: unknown): unknown {
 
 // ---------- A1 garment detector ----------
 /** A detected garment: a box as fractions of the photo, Poosha's category and the detector's score. */
-export type DetBox = { x: number; y: number; w: number; h: number; category: string; p: number };
+/** also: other categories A1 proposed at the same spot (IoU >= 0.95), e.g. shoes and accessory for sandals. */
+export type DetBox = { x: number; y: number; w: number; h: number; category: string; p: number; also?: string[] };
 const iou = (a: DetBox, b: DetBox) => {
   const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
   const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -112,15 +115,24 @@ const iou = (a: DetBox, b: DetBox) => {
 /**
  * Tidy detector boxes for the user: keep boxes scoring at least `min`, drop a box that mostly repeats a better one (any
  * category: the detector can call the same piece a top and a layer), and join the shoes of a pair into one box.
+ * When several categories point at the same box (sandals scored as shoes 0.32, accessory 0.34, bag 0.31), a piece is
+ * clearly there even if its category is unsure: such a box is kept when the scores add up to `min + 0.25`; its best
+ * category stays as a low-confidence guess for the attribute reader to check.
  */
-export function tidyBoxes(boxes: DetBox[], min = 0.35, max = 6): DetBox[] {
+// min 0.28 (A1 0.2, 400 test photos each): flat-lays precision 0.90 / recall 0.90; photos of people 0.65 / 0.66.
+export function tidyBoxes(boxes: DetBox[], min = 0.28, max = 6): DetBox[] {
+  const sorted = [...boxes].filter((b) => b.p >= 0.2).sort((a, b) => b.p - a.p);
+  const agree = (b: DetBox) => sorted.filter((o) => o.category !== b.category && iou(o, b) >= 0.8).reduce((s, o) => s + o.p, b.p);
   const keep: DetBox[] = [];
-  for (const b of [...boxes].filter((b) => b.p >= min).sort((a, b) => b.p - a.p))
-    if (keep.every((k) => iou(k, b) < 0.6)) keep.push(b);
+  // 0.95, not 0.8: a dress box overlaps the 'top' box drawn around the whole set by 0.88, which is a different guess.
+  const others = (b: DetBox) => [...new Set(sorted.filter((o) => o.category !== b.category && iou(o, b) >= 0.95).map((o) => o.category))];
+  for (const b of sorted.filter((b) => b.p >= min || agree(b) >= min + 0.25))
+    if (keep.every((k) => iou(k, b) < 0.6)) keep.push({ ...b, also: others(b) });
   const shoes = keep.filter((b) => b.category === 'shoes');
   if (shoes.length < 2) return keep.slice(0, max);
   const x0 = Math.min(...shoes.map((b) => b.x)), y0 = Math.min(...shoes.map((b) => b.y));
   const x1 = Math.max(...shoes.map((b) => b.x + b.w)), y1 = Math.max(...shoes.map((b) => b.y + b.h));
-  const pair: DetBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, category: 'shoes', p: Math.max(...shoes.map((b) => b.p)) };
+  const also = [...new Set(shoes.flatMap((b) => b.also ?? []))].filter((c) => c !== 'shoes');
+  const pair: DetBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, category: 'shoes', p: Math.max(...shoes.map((b) => b.p)), also };
   return [...keep.filter((b) => b.category !== 'shoes'), pair].sort((a, b) => b.p - a.p).slice(0, max);
 }

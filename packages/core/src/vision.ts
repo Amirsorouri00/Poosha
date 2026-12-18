@@ -162,6 +162,7 @@ const PALETTE = Object.entries(COLORS).map(([k, v]) => ({ k, lab: hexLab(v.hex) 
 // Extra anchors so real fabrics land on the right name (lighter navy, washed denim, camel, khaki...).
 const ANCHORS: { k: string; lab: Lab }[] = [
   ['navy', '#2B3550'], ['navy', '#18213A'], ['denim', '#5A7AA6'], ['denim', '#2F4A6E'], ['beige', '#C8AE88'], ['beige', '#BFA27A'],
+  ['beige', '#C4B6A6'], ['beige', '#A89584'], // taupe / greige (b* about 10): called beige; true greys stay below b* 5
   ['brown', '#8A5A3A'], ['olive', '#7A7A4A'], ['grey', '#B5B5B5'], ['grey', '#5E5E60'], ['black', '#2E2E30'], ['white', '#E9E9E6'], ['cream', '#E4D9C2'],
 ].map(([k, h]) => ({ k, lab: hexLab(h) }));
 
@@ -187,6 +188,44 @@ export function dominantColor(img: Rgba, mask?: Uint8Array): { color: string; sh
   for (const c of cl) { const k = nameColor(c.c); (by[k] ??= { n: 0, lab: c.c }).n += c.n; }
   const [color, v] = Object.entries(by).sort((a, b) => b[1].n - a[1].n)[0];
   return { color, share: v.n / pts.length, lab: v.lab };
+}
+
+/**
+ * Colour of the garment in a box when the cut-out failed (beige on a light floor): the background is estimated from the
+ * crop's edge, pixels close to it are ignored, and the box centre counts most (that is where its garment is; a
+ * neighbouring piece reaches only into the edges). null when too little differs from the background.
+ */
+export function boxColor(img: Rgba): { color: string; share: number; ranked: { color: string; share: number }[] } | null {
+  const { width: W, height: H, data } = img;
+  const at = (x: number, y: number): Lab => { const i = (y * W + x) * 4; return rgbToLab(data[i], data[i + 1], data[i + 2]); };
+  const edge: Lab[] = [];
+  const e = Math.max(1, Math.round(Math.min(W, H) * 0.04)), step = Math.max(1, Math.floor((W + H) / 400));
+  for (let x = 0; x < W; x += step) for (let y = 0; y < e; y++) { edge.push(at(x, y)); edge.push(at(x, H - 1 - y)); }
+  for (let y = 0; y < H; y += step) for (let x = 0; x < e; x++) { edge.push(at(x, y)); edge.push(at(W - 1 - x, y)); }
+  const bgs = kmeans(edge, 2).filter((c) => c.n >= edge.length * 0.25).map((c) => c.c); // the floor, maybe a second surface
+  const stride = Math.max(1, Math.floor(Math.sqrt((W * H) / 6000)));
+  const pts: Lab[] = [], wts: number[] = [];
+  let all = 0;
+  for (let y = 0; y < H; y += stride) for (let x = 0; x < W; x += stride) {
+    all++;
+    const l = at(x, y);
+    if (bgs.some((b) => d2(l, b) < 12 ** 2)) continue;
+    const dx = (x / W - 0.5) / 0.3, dy = (y / H - 0.5) / 0.3;
+    pts.push(l);
+    wts.push(Math.exp(-(dx * dx + dy * dy) / 2));
+  }
+  if (pts.length < all * 0.08) return null;
+  const cl = kmeans(pts, 3);
+  const by: Record<string, number> = {};
+  for (const [i, p] of pts.entries()) {
+    let best = 0, bd = Infinity;
+    for (const [k, c] of cl.entries()) { const d = d2(p, c.c); if (d < bd) { bd = d; best = k; } }
+    const k = nameColor(cl[best].c);
+    by[k] = (by[k] ?? 0) + wts[i];
+  }
+  const total = Object.values(by).reduce((x, y) => x + y, 0);
+  const ranked = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([color, w]) => ({ color, share: w / total }));
+  return { ...ranked[0], ranked };
 }
 
 // ---------- category from silhouette ----------
@@ -234,12 +273,59 @@ export function guessCategory(c: Cutout, W: number): { category: Category; confi
 export function analyze(img: Rgba): Analysis {
   const c = cutout(img);
   if (!c.ok) {
-    const dc = dominantColor(img);
+    const dc = boxColor(img) ?? dominantColor(img);
     return { cutout: c, image: null, color: dc.color, colorShare: dc.share, category: 'top', categoryConfidence: 0 };
   }
   const dc = dominantColor(img, c.mask);
   const g = guessCategory(c, img.width);
   return { cutout: c, image: applyCutout(img, c), color: dc.color, colorShare: dc.share, category: g.category, categoryConfidence: g.confidence };
+}
+
+/**
+ * A cut-out from a mask made elsewhere (Apple's subject lift on the phone): 1 where alpha >= 128. Not ok when the mask
+ * is (almost) empty or covers (almost) everything.
+ */
+export function cutoutFromAlpha(alpha: Uint8Array, W: number, H: number): Cutout {
+  const N = W * H, mask = new Uint8Array(N);
+  let n = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let i = 0; i < N; i++) {
+    if (alpha[i] < 128) continue;
+    mask[i] = 1; n++;
+    const x = i % W, y = (i / W) | 0;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const fg = n / N;
+  if (fg < 0.02 || fg > 0.98)
+    return { ok: false, reason: 'لباس از پس‌زمینه جدا نشد.', mask: new Uint8Array(N).fill(1), bbox: { x: 0, y: 0, w: W, h: H }, fg: 1, confidence: 0 };
+  return { ok: true, mask, bbox: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, fg, confidence: 0.9 };
+}
+
+/** analyze() with a cut-out that is already known. */
+export function analyzeWith(img: Rgba, c: Cutout): Analysis {
+  const dc = dominantColor(img, c.mask);
+  const g = guessCategory(c, img.width);
+  return { cutout: c, image: applyCutout(img, c), color: dc.color, colorShare: dc.share, category: g.category, categoryConfidence: g.confidence };
+}
+
+/** Colours under a mask, ranked by share (black straps vs a beige insole: both listed). */
+export function maskColors(img: Rgba, mask: Uint8Array): { color: string; share: number }[] {
+  const { width: W, height: H, data } = img;
+  const stride = Math.max(1, Math.floor(Math.sqrt((W * H) / 6000)));
+  const pts: Lab[] = [];
+  for (let y = 0; y < H; y += stride) for (let x = 0; x < W; x += stride) {
+    const i = y * W + x;
+    if (mask[i]) pts.push(rgbToLab(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]));
+  }
+  if (!pts.length) return [];
+  const cl = kmeans(pts, 3);
+  const by: Record<string, number> = {};
+  for (const p of pts) {
+    let best = 0, bd = Infinity;
+    for (const [k, c] of cl.entries()) { const d = d2(p, c.c); if (d < bd) { bd = d; best = k; } }
+    const k = nameColor(cl[best].c);
+    by[k] = (by[k] ?? 0) + 1;
+  }
+  return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ color, share: n / pts.length }));
 }
 
 /** Default Persian name from category + colour, e.g. «بالاتنه سرمه‌ای». */

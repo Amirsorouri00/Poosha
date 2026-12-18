@@ -12,6 +12,8 @@ Open **Profile → عامل‌ها (Agents)** to try each agent and mark answers
 | Agent | Test result (laptop) | Runs on |
 |---|---|---|
 | A3 attribute reader v0.2 (EfficientNet-Lite0) | Product photos: category 97.2%, type 89.2%, style 91.6%, season 74.1%, colour 73.9% (4,360). Polyvore photos: category 88.4% (3,200). 9 real flat-lay photos: category 6/9, colour 7/9 | phone (13.9 MB) or laptop, ~90 ms CPU |
+| A1 garment detector 0.2 (MobileNetV4-small, CenterNet head) | Fashionpedia val AP50 0.601 (0.1: 0.617). 600 synthetic flat-lays AP50 0.799 (0.1: about 0.33). At the app's cut-off 0.28 (400 photos each): flat-lays precision 0.90 / recall 0.90, photos of people 0.65 / 0.66 | phone (6.8 MB) or laptop |
+| A4 similar items 0.1 (MobileNetV4-small, distilled from SigLIP2-B/16) | 6,000 test items: same type among 10 nearest 79.6% (teacher 80.0%), same type and colour 32.1% (teacher 30.3%), phone-style copy finds its original 97.6% | phone (13.1 MB) or laptop |
 | B1 request router (e5-small, pruned) | Template test: intent 99.2%, slot F1 0.96. 30 hand-written requests: 26/30 | phone (59.8 MB, int8) or laptop |
 | B3 outfit harmony (2-layer transformer, 0.5M) | 29,538 Polyvore outfits: AUC 0.82 with photos, 0.74 from category and colour only | phone (1.8 MB, category and colour) or laptop |
 | B8 size advisor | Weak: AUC 0.58–0.67 on 19,254 RentTheRunway reviews; demo only | laptop |
@@ -44,14 +46,32 @@ editing bookmarks it. The rules now widen their search for more looks and fill w
 looks run out. Phone agents wait up to 3 s for cached models at start-up instead of sending the first calls to the
 laptop. Verified in the web build at 375×812 with a two-tops/two-shoes closet (6 → 12 looks, feed loads all ten
 scenarios and a second round); on the iPhone only through Metro reload, not checked by eye.
-A1 garment detector (in training): MobileNetV4-small + CenterNet-style head on Fashionpedia (45,623 train / 1,158 val
-photos, 7 Poosha categories). After epoch 1 of 10: val AP50 0.33 (dress 0.50, layer 0.47, bottom 0.46, shoes 0.45,
-top 0.31, bag 0.05, accessory 0.07). The phone file (6.8 MB fp32) matches PyTorch on a test input. The multi-garment
-screen asks A1 for suggested boxes and logs kept/edited; not verified on a real photo until training ends.
-A4 similar items (in training): MobileNetV4-small student distilled from SigLIP2-B/16 (teacher vectors for 135,602
-Fashion Product Images + Polyvore photos, PCA 768→256). After epoch 1 of 8: same article type among the 10 nearest
-test items 74% (teacher 80%); a phone-style copy (crop, tilt, light, tinted background) finds its original among 6,000
-in 89%. The closet item page shows «مشابه در کمدت» (60% within a category, 80% across categories; ≥90% «شاید تکراری»)
+A1 garment detector 0.1: MobileNetV4-small + CenterNet-style head on Fashionpedia (45,623 train / 1,158 val photos,
+7 Poosha categories), 10 epochs on the laptop (MPS), best epoch 9: val AP50 0.617, mAP 0.347 (dress 0.86, bottom 0.81,
+layer 0.73, shoes 0.68, top 0.62, bag 0.35, accessory 0.29). Phone file 6.8 MB fp32, ExecuTorch output within 0.0005 of
+PyTorch; the iPhone 16 Pro Max downloaded and registered it. Laptop: 283 ms on a 480×600 photo. On held-out photos of
+people it boxes jackets, dresses, trousers, shoes and hats separately; on the flat-lay beige set (jacket and dress
+overlapping on hangers) it gives one box (top 0.53 / dress 0.37) plus the belt buckle as an accessory: product
+flat-lays are outside its training data. The multi-garment screen asks A1 for suggested boxes and logs kept/edited;
+not verified: A1 running on the phone from that screen (needs a photo picked on the device).
+A1 0.2 (flat-lays): `scripts/agents/flatlay.py` lays 1–4 product cut-outs from 17,500 Polyvore photos on plain
+backgrounds with overlaps, shadows, light changes and blur; 35% are matching sets dyed one colour (like the beige set).
+Fine-tuned from 0.1 in two rounds (4 + 3 epochs, 15,000 Fashionpedia + 15,000 synthetic photos each); results in the
+table. On the beige set it now boxes the dress, the jacket and the sandals.
+Multi-garment photo, iPhone 16 Pro Max, beige set (jacket, dress, sandals on a grey floor): three pieces saved as
+«پیراهن بلند بژ» (dress), «کت بژ» (layer) and «کفش مشکی» (shoes), backgrounds removed on the phone. How:
+A1's category is used from 0.35 (85% right on test flat-lays); below that, A3's category counts from 30% when A1
+proposed it for the same spot. Colour is chosen among those covering 25%+ of the piece, the one A3 rates highest
+(black straps vs a beige insole). The background is removed by Apple's on-device subject lift (Vision, iOS 17+) through
+a local Expo module, `apps/mobile/modules/poosha-lift`; web and Android keep the rules cut-out, which fails on beige
+on a light floor. Save waits until A3 has read every piece (at most 20 s). Fixed on the way: the phone kept old model
+weights under a new version (react-native-executorch caches by URL without its query, so the version is now in the
+path and the server refuses a mismatch); log rows sent twice at once were both stored (inserts now one batch at a time);
+a call that fails on every rung is now logged, with why each rung did not answer. Not right yet: touching pieces stay
+together in each other's cut-out; sandals are saved as shoes (no shoe types); A1 is a little worse on photos of people.
+A4 similar items 0.1: MobileNetV4-small student distilled from SigLIP2-B/16 (teacher vectors for 135,602
+Fashion Product Images + Polyvore photos, PCA 768→256), 8 epochs, best epoch 7 (results in the table; a phone-style
+copy is a crop, tilt, light change and tinted background). Phone file 13.1 MB, ExecuTorch output identical to PyTorch. The closet item page shows «مشابه در کمدت» (60% within a category, 80% across categories; ≥90% «شاید تکراری»)
 and «مشابه در فروشگاه‌ها» (real listings of the same category, "similar, not the same product"); vectors are cached
 on the phone per model and cleared when a newer model arrives. iPhone 16 Pro Max (laptop rung, phone file not yet
 exported): 5 closet photos read, median 553 ms; the two pieces of the beige set scored 0.76, a boot saved as a coat

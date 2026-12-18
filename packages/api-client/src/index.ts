@@ -262,7 +262,9 @@ export function createClient(baseUrl: string, kv: KV) {
       list: () =>
         call<{ agents: { id: string; version: string; trained?: string; licence: string; served: boolean; test?: Record<string, unknown>; phone_pte_mb?: number }[] }>('/agents', undefined, {}, false),
       /** URL of a phone model file (phone.pte, labels.json, tokenizer.json), for the on-device downloader. */
-      fileUrl: (id: string, name: string, version: string) => `${base}/agents/${id}/files/${name}?v=${encodeURIComponent(version)}`,
+      // The version is a path segment, not ?v=: react-native-executorch caches by URL without its query, so a new version
+      // behind ?v= reused the old file.
+      fileUrl: (id: string, name: string, version: string) => `${base}/agents/${id}/files/${encodeURIComponent(version)}/${name}`,
       run: <T = unknown>(id: string, input: Record<string, unknown>, locale = 'fa') =>
         call<{ output: T; confidence: number; ms: number; ranOn: 'laptop'; model: string }>('/agents/' + id, { input, locale }, {}, false),
       log: (events: unknown[]) => call<{ ok: boolean; n: number }>('/agents/log', { events }, {}, false),
