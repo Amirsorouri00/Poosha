@@ -330,7 +330,7 @@ export default function Stylist() {
             </View>
           </View>
         </View>
-      </KeyboardAvoidingView>{' '}
+      </KeyboardAvoidingView>
       {picking && (
         <Picker
           selected={lockIds.filter((id) => byId(id))}

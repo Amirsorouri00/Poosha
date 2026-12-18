@@ -142,7 +142,6 @@ export default function Help() {
         </ScrollView>
         {menu && (
           <>
-            {' '}
             <View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {choices.map(([k]) => (
@@ -151,7 +150,7 @@ export default function Help() {
               </ScrollView>
             </View>
           </>
-        )}{' '}
+        )}
         {image && (
           <View style={st.row}>
             <Image source={{ uri: image }} style={{ width: 60, height: 60 }} />
@@ -159,7 +158,6 @@ export default function Help() {
           </View>
         )}
         <View style={{ borderRadius: 18, borderWidth: 1, borderColor: '#ddd', padding: 5, marginBottom: 16 }}>
-          {' '}
           <TextInput
             value={text}
             onChangeText={setText}
@@ -180,7 +178,7 @@ export default function Help() {
                 if (!r.canceled) setImage(await photoData(r.assets[0].uri, 420));
               }}
             />
-            <View style={{ flex: 1 }} />{' '}
+            <View style={{ flex: 1 }} />
             <IconBtn
               n="send"
               label="Send"
