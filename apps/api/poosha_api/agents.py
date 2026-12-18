@@ -71,15 +71,26 @@ class LogBatch(BaseModel):
 @router.post("/log")
 def log(body: LogBatch):
     # Outputs are small JSON (labels, ids, boxes); a big one means someone sent a photo. Cut it.
+    # A phone resends its queue when a reply is lost, so an event already stored is skipped.
+    key = lambda kind, call_id, device, outcome: (kind, call_id, device, outcome if kind == "outcome" else "")
     with Session() as s:
+        ids = {e.call_id for e in body.events}
+        seen = {key(*r) for r in s.query(AgentLog.kind, AgentLog.call_id, AgentLog.device, AgentLog.outcome)
+                .filter(AgentLog.call_id.in_(ids))} if ids else set()
+        added = 0
         for e in body.events:
+            k = key(e.kind, e.call_id, e.device, e.outcome)
+            if k in seen:
+                continue
+            seen.add(k)
+            added += 1
             d = e.model_dump()
             if len(str(d["output"])) > 4000:
                 d["output"] = {"_truncated": True}
             d["ts"] = d["ts"] or time.time()
             s.add(AgentLog(**d))
         s.commit()
-    return {"ok": True, "n": len(body.events)}
+    return {"ok": True, "n": added}
 
 
 @router.get("")

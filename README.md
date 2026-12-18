@@ -22,8 +22,13 @@ typed text; `scripts/agents/report.py` summarises quality per agent. Training da
 Product Images, Polyvore, RentTheRunway, Pars-OFF) except MASSIVE (CC BY 4.0), so these models are for testing, not a
 release. Verified: training and test runs above on the MacBook (MPS), the phone model files run through the ExecuTorch
 runtime on the laptop with the same answers as the laptop models (A3 9/9, B1 4/4, B9 6/6, B3 4/4 examples), the web build's Agents
-screen calls the laptop and logs the verdict. Not verified: any run on a physical phone (the iOS build needs the Xcode
-iOS platform component), Android, and phone latency.
+screen calls the laptop and logs the verdict. On a physical phone (development build via `xcodebuild` with a free
+personal team, Xcode 26.6 / iOS 26.5 SDK, iPhone 16 Pro Max on iOS 27.2.1, tier T3, laptop over the phone's hotspot): the
+phone downloaded all four phone models from the laptop; A3 ran on the phone in 34 and 76 ms (laptop: median 265 ms) and both
+judged answers were kept. Six A3 calls answered below the 0.6 confidence bar on the phone and were re-run on the laptop
+with the same model; the app now skips that re-run when the laptop's version matches. The log queue had not reached the
+laptop; it now sends on start-up and when the app goes to the background, the Agents screen shows why a send failed, and
+the API skips events it already holds. Not verified: B1, B9 and B3 on the phone (not tried yet), Android, and older phones.
 
 ## P5 · M2–M8 · Expo interface revision · 2026-12-17
 

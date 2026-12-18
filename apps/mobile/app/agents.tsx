@@ -33,7 +33,11 @@ export default function Agents() {
           {`این گوشی: رده‌ی ${TIER}. هر عامل اول روی گوشی (نسخه‌ی توسعه)، بعد روی لپ‌تاپ و در آخر با قواعد اجرا می‌شود. بعد از هر امتحان بگو درست بود یا نه؛ ثبت می‌شود تا کیفیت را بسنجیم.`}
         </Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pill small kind="outline" title="ارسال گزارش‌ها به لپ‌تاپ" onPress={async () => setSent(`${fa(await flushAgentLog())} رویداد ارسال شد`)} />
+          <Pill small kind="outline" title="ارسال گزارش‌ها به لپ‌تاپ" onPress={async () => {
+              setSent('در حال ارسال…');
+              const r = await flushAgentLog();
+              setSent(r.error ? `ارسال نشد (${r.error})؛ ${fa(r.waiting)} رویداد منتظر است` : `${fa(r.sent)} رویداد ارسال شد`);
+            }} />
           {!!sent && <Text style={{ color: C.muted, alignSelf: 'center' }}>{sent}</Text>}
         </View>
         {cards === null && <ActivityIndicator />}

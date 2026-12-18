@@ -3,7 +3,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   AGENTS, diff, fingerprint, ladder, safeOutput, tierOf,
   type AgentId, type AgentLogCall, type AgentLogOutcome, type AgentResult, type Outcome, type Rung,
@@ -22,15 +22,20 @@ export const registerPhone = (id: AgentId, run: PhoneRunner) => phone.set(id, ru
 export const phoneReady = (id: AgentId) => phone.has(id);
 
 let laptopUp: boolean | null = null, checked = 0;
+const laptopVersion = new Map<string, string>();
 async function laptop(): Promise<boolean> {
   if (laptopUp !== null && Date.now() - checked < 60_000) return laptopUp;
   checked = Date.now();
   try {
     const r = await Promise.race([client.agents.list(), new Promise<never>((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]);
     laptopUp = r.agents.some((a) => a.served);
+    laptopVersion.clear();
+    for (const a of r.agents) if (a.served) laptopVersion.set(a.id, a.version);
   } catch { laptopUp = false; }
   return laptopUp;
 }
+/** "a3-attributes@0.2 (phone)" → "0.2" */
+const versionOf = (model: string) => /@(\S+)/.exec(model)?.[1];
 
 let deviceId: string | null = null;
 async function device() {
@@ -47,16 +52,33 @@ async function enqueue(e: AgentLogCall | AgentLogOutcome) {
   if (q.length >= 20) void flushAgentLog();
 }
 
-/** Sends queued log events to the laptop. Safe to call often; keeps them if the laptop is away. */
-export async function flushAgentLog() {
-  const q = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
-  if (!q.length) return 0;
-  try {
-    for (let i = 0; i < q.length; i += 200) await client.agents.log(q.slice(i, i + 200));
-    await AsyncStorage.setItem(QUEUE, '[]');
-    return q.length;
-  } catch { return 0; }
+/**
+ * Sends queued log events to the laptop. Safe to call often; keeps them if the laptop is away.
+ * Returns how many were sent and how many still wait, with the reason when sending failed.
+ */
+let flushing: Promise<{ sent: number; waiting: number; error?: string }> | null = null;
+export function flushAgentLog() {
+  return (flushing ??= (async () => {
+    const q = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
+    let sent = 0;
+    try {
+      for (; sent < q.length; sent += 200) await client.agents.log(q.slice(sent, sent + 200));
+      sent = q.length;
+    } catch (e) {
+      // keep what was not sent, plus anything queued meanwhile
+      const now = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
+      await AsyncStorage.setItem(QUEUE, JSON.stringify(now.slice(sent)));
+      return { sent, waiting: now.length - sent, error: e instanceof Error ? e.message : String(e) };
+    }
+    const now = JSON.parse((await AsyncStorage.getItem(QUEUE)) ?? '[]') as unknown[];
+    await AsyncStorage.setItem(QUEUE, JSON.stringify(now.slice(sent)));
+    return { sent, waiting: now.length - sent };
+  })().finally(() => { flushing = null; }));
 }
+
+// Send the log when the app starts and whenever it goes to the background, so nothing waits for a button.
+setTimeout(() => void flushAgentLog(), 5000);
+AppState.addEventListener('change', (s) => { if (s === 'background') void flushAgentLog(); });
 
 export type Ran<T> = AgentResult<T> & { callId: string };
 
@@ -83,6 +105,8 @@ export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, r
       }
     } catch { res = null; }
     if (res && (rung === 'rules' || res.confidence >= spec.threshold)) break;
+    // The laptop holds the same model as the phone: asking it again gives the same low answer, only slower.
+    if (res && rung === 'phone' && laptopVersion.get(id) === versionOf(res.model)) break;
     from = from ?? rung;
     if (rung !== 'rules') res = res && res.confidence < spec.threshold ? res : null; // keep a low answer in case nothing better comes
   }
