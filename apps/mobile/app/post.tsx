@@ -9,6 +9,7 @@ import { addWish } from '@poosha/core/wish';
 import { noMatchText } from '@poosha/core/inspo';
 import { audienceText, restyle, statusText, type Post } from '@poosha/core/social';
 import { client, useStore } from '../src/store';
+import { agentOutcome, runAgent } from '../src/agents';
 import { Bar, ago, at } from '../src/social';
 import { C, IconBtn, Pic, Pill } from '../src/ui';
 
@@ -265,16 +266,29 @@ export default function PostPage() {
           <IconBtn
             n="send"
             label="فرستادن"
-            onPress={() =>
-              text.trim() &&
-              act(
-                () => client.social.comment(p.id, text),
-                () => {
-                  setText('');
-                  load();
-                },
-              )
-            }
+            onPress={async () => {
+              if (!text.trim()) return;
+              const post = () =>
+                act(
+                  () => client.social.comment(p.id, text),
+                  () => {
+                    setText('');
+                    load();
+                  },
+                );
+              // B9 text check, on the phone when it can: a likely insult asks first; the server's own filter still applies.
+              const r = await runAgent<{ label: string; p_offensive: number }>('b9-moderation', { text }).catch(() => null);
+              if (r?.output.label !== 'offensive') return post();
+              if (Platform.OS === 'web') {
+                const send = window.confirm('این نظر ممکن است توهین‌آمیز باشد. باز هم بفرستم؟');
+                void agentOutcome(r.callId, 'b9-moderation', send ? 'deleted' : 'kept');
+                return send ? post() : undefined;
+              }
+              Alert.alert('این نظر ممکن است توهین‌آمیز باشد', 'می‌خواهی قبل از فرستادن ویرایشش کنی؟', [
+                { text: 'ویرایش', style: 'cancel', onPress: () => void agentOutcome(r.callId, 'b9-moderation', 'kept') },
+                { text: 'بفرست', onPress: () => { void agentOutcome(r.callId, 'b9-moderation', 'deleted'); post(); } },
+              ]);
+            }}
           />
         </View>
       </KeyboardAvoidingView>

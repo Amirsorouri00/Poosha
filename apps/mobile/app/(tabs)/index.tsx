@@ -5,7 +5,9 @@ import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Text } from '../../src/type';
 import { router } from 'expo-router';
 import {
+  CATEGORIES,
   OCCASIONS,
+  fa,
   type Look,
   markWorn,
   planLook,
@@ -21,6 +23,7 @@ import {
 import { fetchWeather } from '@poosha/core/weather';
 import { FlatLay, Header } from '../../src/shell';
 import { useStore } from '../../src/store';
+import { useHarmony } from '../../src/harmony';
 import { C, Icon, Chip, IconBtn, Pill, Pic, st } from '../../src/ui';
 
 /** Today's weather for the profile city, cached for an hour; only after the user turned it on. */
@@ -78,8 +81,10 @@ const titles = {
   party: 'Night Out',
   travel: 'Weekend Getaway',
 };
-function Outfit({ looks, occasion, onChoose }: { looks: Look[]; occasion: Occasion; onChoose?: () => void }) {
+function Outfit({ looks: raw, occasion, onChoose, missing, onMore }: { looks: Look[]; occasion: Occasion; onChoose?: () => void; missing?: string; onMore?: () => void }) {
   const { s, byId, up } = useStore(),
+    h = useHarmony(raw, byId),
+    looks = h.looks,
     { t } = useFrame(),
     { width } = useWindowDimensions(),
     [n, set] = useState(0),
@@ -157,13 +162,16 @@ function Outfit({ looks, occasion, onChoose }: { looks: Look[]; occasion: Occasi
           <Text style={{ fontSize: 12, color: '#828282' }}>
             {l
               ? t(l.ids.length + ' items suggested', l.ids.length + ' تکه پیشنهادی')
-              : t('Add a top, bottoms and shoes', 'یک بالاتنه، شلوار و کفش اضافه کن')}
+              : missing ?? t('Add a top, bottoms and shoes', 'یک بالاتنه، شلوار و کفش اضافه کن')}
           </Text>
           <Icon n="help" s={13} c="#999" />
         </Pressable>
         {details && (
           <Text style={{ paddingHorizontal: 18, textAlign: 'center', fontSize: 12 }}>
             {l?.reason || t('Suggestions use your own closet.', 'از لباس‌های خودت پیشنهاد می‌دهیم.')}
+            {l && h.score(l)
+              ? t(' · Harmony ', ' · هماهنگی ') + fa(Math.round(h.score(l)!.score * 100)) + '٪ (B3, ' + (h.score(l)!.ranOn === 'phone' ? t('on phone', 'روی گوشی') : t('on laptop', 'روی لپ‌تاپ')) + ')'
+              : ''}
           </Text>
         )}
         <View style={[st.row, center, { height: 56, gap: 4 }]}>
@@ -179,6 +187,12 @@ function Outfit({ looks, occasion, onChoose }: { looks: Look[]; occasion: Occasi
             />
           ))}
         </View>
+        {!!onMore && (
+          <Pressable onPress={onMore} style={[st.row, center, { height: 40, marginTop: -16, gap: 6 }]}>
+            <Icon n="plus" s={14} c="#555" />
+            <Text style={{ fontSize: 13, color: '#555' }}>{t('More looks', 'پیشنهادهای بیشتر')}</Text>
+          </Pressable>
+        )}
       </View>
       <View style={[st.row, { height: 68, paddingHorizontal: 8, gap: 0 }]}>
         <IconBtn
@@ -186,14 +200,22 @@ function Outfit({ looks, occasion, onChoose }: { looks: Look[]; occasion: Occasi
           size={38}
           label={t('Save look', 'ذخیره')}
           on={!!saved}
-          onPress={() => (l ? up((x) => (saved ? unsaveLook(x, saved.id) : saveLook(x, { ...l, title }))) : open())}
+          onPress={() => {
+            if (!l) return open();
+            if (!saved) h.judged(l, 'kept');
+            up((x) => (saved ? unsaveLook(x, saved.id) : saveLook(x, { ...l, title })));
+          }}
         />
         <IconBtn n="pencil" size={38} label={t('Customize', 'ویرایش')} onPress={open} />
         <IconBtn
           n="down"
           size={38}
           label={t('Dislike', 'نپسندیدم')}
-          onPress={() => (l ? up((x) => rateLook(x, l.ids, -1)) : onChoose?.())}
+          onPress={() => {
+            if (!l) return onChoose?.();
+            h.judged(l, 'deleted');
+            up((x) => rateLook(x, l.ids, -1));
+          }}
         />
         <View style={{ flex: 1 }} />
         <Pill
@@ -223,6 +245,7 @@ export default function Today() {
       new Date().getHours() >= 18 && s.wardrobe.some((g) => g.occasions.includes('gym')) ? 'gym' : 'daily',
     ),
     [choose, show] = useState(false),
+    [limit, setLimit] = useState(6),
     [feed, setFeed] = useState<Post[]>([]);
   useEffect(() => {
     if (user)
@@ -234,12 +257,23 @@ export default function Today() {
   }, [user]);
   const results = useMemo(
     () =>
-      styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, 6, seasonFor(weather), {
+      styleRules(s.wardrobe, { occasion: occ, locked: [], excluded: [] }, limit, seasonFor(weather), {
         weather,
         taste: s.profile.taste,
       }),
-    [occ, s.wardrobe, s.profile.taste, weather],
+    [occ, s.wardrobe, s.profile.taste, weather, limit],
   );
+  useEffect(() => setLimit(6), [occ]);
+  // Why no look: name the missing piece; two or more tops and no bottom often means a dress or set was saved as a top.
+  const missing = useMemo(() => {
+    if (results.ok || !s.wardrobe.length) return undefined;
+    const tops = s.wardrobe.filter((g) => g.category === 'top').length;
+    const need = (results.missing ?? []).map((c) => CATEGORIES[c]).join(' و ');
+    const base = need ? `برای یک استایل کامل ${need} لازم است.` : results.reason;
+    return results.missing?.includes('bottom') && tops >= 2
+      ? base + ' اگر یکی از بالاتنه‌ها پیراهن یکسره یا ست است، دسته‌اش را در کمد درست کن.'
+      : base;
+  }, [results, s.wardrobe]);
   const looks = useMemo(() => {
     if (!results.ok) return [];
     const season = seasonFor(weather);
@@ -260,11 +294,11 @@ export default function Today() {
       (['work', 'cafe', 'party', 'gym', 'travel'] as Occasion[])
         .filter((o) => o !== occ)
         .flatMap((o) => {
-          const r = styleRules(s.wardrobe, { occasion: o, locked: [], excluded: [] }, 1, seasonFor(weather), {
+          const r = styleRules(s.wardrobe, { occasion: o, locked: [], excluded: [] }, 3, seasonFor(weather), {
             weather,
             taste: s.profile.taste,
           });
-          return r.ok ? r.looks : [];
+          return r.ok && r.looks.length ? [{ occasion: o, looks: r.looks }] : [];
         }),
     [s.wardrobe, occ, weather, s.profile.taste],
   );
@@ -357,7 +391,14 @@ export default function Today() {
             ))}
           </ScrollView>
         )}
-        <Outfit key={occ} occasion={occ} looks={looks} onChoose={() => show(!choose)} />
+        <Outfit
+          key={occ}
+          occasion={occ}
+          looks={looks}
+          missing={missing}
+          onChoose={() => show(!choose)}
+          onMore={results.ok && results.looks.length >= limit ? () => setLimit((n) => n + 6) : undefined}
+        />
         {!!s.profile.taste?.hidden.length && (
           <Pill
             kind="outline"
@@ -366,7 +407,7 @@ export default function Today() {
           />
         )}
         {suggestions.map((a) => (
-          <Outfit key={a.occasion} occasion={a.occasion} looks={[a]} />
+          <Outfit key={a.occasion} occasion={a.occasion} looks={a.looks} />
         ))}
         <View style={{ marginTop: count < 10 ? 180 : 0 }} />
         <Row

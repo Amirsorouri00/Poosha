@@ -61,7 +61,7 @@ function productsIn(html) {
   return { items: out.filter((x) => x && x.slug && x.title), totalPages: pagesM ? Number(pagesM[1]) : 1, name };
 }
 
-const today = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(new Date());
+const today = new Date().toISOString().slice(0, 10); // ISO: the API hides listings older than 7 days
 const products = new Map();
 let skipped = 0, visited = 0;
 for (const b of brands) {

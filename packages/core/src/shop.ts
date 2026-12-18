@@ -86,10 +86,16 @@ export function brandsOf(products: ShopProduct[]): Brand[] {
   return [...m.values()].sort((a, b) => b.count - a.count);
 }
 
+/** "2026-12-14" → "۲۳ آذر ۱۴۰۵"; other text is shown as it is. */
+export const faDate = (d: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(d)) return d;
+  try { return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(new Date(d.slice(0, 10) + 'T12:00:00Z')); } catch { return d; }
+};
+
 export const asWish = (p: ShopProduct): Omit<Wish, 'addedAt'> => ({
   brand:p.brand, id: 'shop:' + p.shop + ':' + p.id, name: p.title.slice(0, 60), category: p.category, color: p.color, occasions: p.occasions, image: p.image,
   url: p.url || undefined, price: p.priceFinal, merchant: `${p.shopLabel}${p.brand ? ' · ' + p.brand : ''}`, sample: p.sample,
-  note: p.priceFinal && p.collectedAt ? `قیمت ${p.shopLabel} در ${p.collectedAt}؛ ممکن است تغییر کرده باشد.` : undefined,
+  note: p.priceFinal && p.collectedAt ? `قیمت ${p.shopLabel} در ${faDate(p.collectedAt)}؛ ممکن است تغییر کرده باشد.` : undefined,
 });
 /** Bookmark a product to buy later: it joins the wishlist with its shop link and the listed price and date. */
 export const bookmark = (s: State, p: ShopProduct) => addWish(s, asWish(p));
@@ -121,4 +127,4 @@ export function recommend(products: ShopProduct[], wardrobe: Garment[], styles: 
 }
 
 export const priceText = (p: ShopProduct) => !p.priceFinal ? '' : `${p.priceFinal.toLocaleString('fa')} تومان${p.discount ? ` (${p.discount.toLocaleString('fa')}٪ تخفیف)` : ''}`;
-export const sourceText = (p: ShopProduct) => (p.sample ? 'فروشگاه نمونه؛ محصول واقعی نیست' : `${p.shopLabel} · قیمت و موجودی در ${p.collectedAt}؛ ممکن است تغییر کرده باشد`);
+export const sourceText = (p: ShopProduct) => (p.sample ? 'فروشگاه نمونه؛ محصول واقعی نیست' : `${p.shopLabel} · قیمت و موجودی در ${faDate(p.collectedAt)}؛ ممکن است تغییر کرده باشد`);

@@ -14,6 +14,33 @@ DIR = Path(os.environ.get("POOSHA_CATALOG_DIR", Path(__file__).resolve().parent.
 _cache: dict = {"mtime": 0.0, "shops": [], "products": []}
 
 
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_FA_MONTHS = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]
+
+
+def _jalali(y: int, m: int, d: int) -> date:
+    """Solar Hijri (Jalali) date to Gregorian; 1 Farvardin 1404 = 21 March 2025."""
+    # Count days from 1 Farvardin 1404 (2025-03-21) using the 33-year leap rule, which holds for these years.
+    start, n = date(2025, 3, 21), 0
+    for k in range(min(y, 1404), max(y, 1404)):
+        leap = k % 33 in (1, 5, 9, 13, 17, 22, 26, 30)
+        n += (366 if leap else 365) * (1 if y > 1404 else -1)
+    n += sum(31 if i < 6 else 30 for i in range(m - 1)) + d - 1
+    return start + timedelta(days=n)
+
+
+def _stamp(v) -> date:
+    """ISO (2026-12-14) or Persian ('۲۳ آذر ۱۴۰۵', as earlier crawls wrote it)."""
+    s = str(v or "").translate(_FA_DIGITS).strip()
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        parts = s.replace("،", " ").split()
+        if len(parts) == 3 and parts[1] in _FA_MONTHS:
+            return _jalali(int(parts[2]), _FA_MONTHS.index(parts[1]) + 1, int(parts[0]))
+        raise
+
+
 def _load() -> dict:
     files = sorted(DIR.glob("*.json")) if DIR.exists() else []
     today = date.today()
@@ -32,8 +59,8 @@ def _load() -> dict:
                 if not isinstance(p, dict) or not all(p.get(k) for k in ("id", "shop", "title", "category", "color", "brandSlug")):
                     continue
                 try:
-                    stamp = date.fromisoformat(str(p.get("collectedAt") or d.get("collectedAt"))[:10])
-                except ValueError:
+                    stamp = _stamp(p.get("collectedAt") or d.get("collectedAt"))
+                except (ValueError, IndexError):
                     continue
                 if not today - timedelta(days=7) <= stamp <= today or not p.get("available"):
                     continue

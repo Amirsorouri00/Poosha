@@ -29,6 +29,13 @@ judged answers were kept. Six A3 calls answered below the 0.6 confidence bar on 
 with the same model; the app now skips that re-run when the laptop's version matches. The log queue had not reached the
 laptop; it now sends on start-up and when the app goes to the background, the Agents screen shows why a send failed, and
 the API skips events it already holds. Not verified: B1, B9 and B3 on the phone (not tried yet), Android, and older phones.
+Follow-up the same day: B3 now ranks Home's looks (blended with the rules' order; save/dislike are logged as its outcome);
+Home shows up to 6 looks per occasion with «پیشنهادهای بیشتر» adding 6 more, three looks for each other occasion, and,
+when no look is possible, names the missing piece (and suggests fixing a set saved as a top). B9 checks a comment before
+it is posted and asks first when it looks offensive; B1 supplies the stylist's occasion when the keyword rules find none.
+Shops: the stale-listing rule had dropped every Modiseh product because the crawler wrote Persian dates; the API now
+reads both and the crawler writes ISO dates. Verified in the web build at 375×812 (missing-piece text, 7 → 13 looks,
+B3 score shown, 227 Modiseh products back); not verified: the B9 comment prompt in the UI (needs a signed-in post).
 
 ## P5 · M2–M8 · Expo interface revision · 2026-12-17
 

@@ -15,8 +15,17 @@ import {
 } from 'react-native';
 import { Text } from '../../src/type';
 
-import { lookKey, OCCASIONS, markWorn, planLook, saveLook, today, uid } from '@poosha/core';
-import { followUp, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
+import { inferOccasion, lookKey, OCCASIONS, markWorn, planLook, saveLook, today, uid, type Occasion } from '@poosha/core';
+
+/** B1's occasion words that the app's occasions name differently. */
+const B1_OCC: [RegExp, Occasion][] = [
+  [/دانشگاه|کلاس|university/i, 'daily'],
+  [/شام|قرار|dinner|date/i, 'party'],
+  [/ختم|ترحیم|funeral/i, 'formal'],
+  [/برانچ|صبحانه|brunch/i, 'cafe'],
+];
+import { followUp, hasOccasion, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
+import { runAgent } from '../../src/agents';
 import { client, useStore } from '../../src/store';
 import { Btn, C, Chip, Icon, IconBtn, LookCard, st } from '../../src/ui';
 
@@ -51,6 +60,15 @@ export default function Stylist() {
   const send = async (t = text) => {
     if (!t.trim() || busy) return;
     const f = followUp(t, last?.req, last?.result?.ok ? last.result.looks : [], all);
+    // B1 request router (phone, else laptop): finds occasions the keyword rules do not know (university, dinner, a date…).
+    if (!hasOccasion(t)) {
+      const r = await runAgent<{ intent: string; slots: Record<string, string[]> }>('b1-router', { text: t }).catch(() => null);
+      const said = r?.output.slots?.occasion?.[0];
+      if (r && said && r.output.intent === 'style_request') {
+        const o = B1_OCC.find(([re]) => re.test(said))?.[1] ?? inferOccasion(said);
+        f.req.occasion = o;
+      }
+    }
     if (locks.length) {
       f.req.locked = [...new Set([...f.req.locked, ...locks])];
       f.req.excluded = f.req.excluded.filter((x) => !locks.includes(x));

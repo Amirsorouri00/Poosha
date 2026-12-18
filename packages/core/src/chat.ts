@@ -19,6 +19,8 @@ const CAT_WORDS: [Category, RegExp][] = [
   ['accessory', /اکسسوری|ساعت|کمربند|شال|روسری|کلاه|عینک|belt|watch|scarf|hat/],
 ];
 const catsIn = (t: string) => CAT_WORDS.filter(([, re]) => re.test(t)).map(([c]) => c);
+/** True when the text names an occasion the rules understand (otherwise the B1 agent may still find one). */
+export const hasOccasion = (text: string) => OCC_HINT.test(norm(text));
 const OCC_HINT = /کار|جلسه|اداره|مصاحبه|شرکت|دفتر|کافه|دوست|رستوران|مهمانی|مهمونی|تولد|پارتی|عروسی|مراسم|رسمی|سفر|مسافرت|باشگاه|ورزش|office|work|cafe|party|wedding|travel|gym/;
 
 /** Garments named in a phrase: full name, or a distinctive word of it; generic category words pick from the last look. */
