@@ -25,7 +25,7 @@ const B1_OCC: [RegExp, Occasion][] = [
   [/برانچ|صبحانه|brunch/i, 'cafe'],
 ];
 import { followUp, hasOccasion, historyNote, keepChat, replyFor, type ChatTurn } from '@poosha/core/chat';
-import { runAgent } from '../../src/agents';
+import { phoneReady, runAgent } from '../../src/agents';
 import { client, useStore } from '../../src/store';
 import { Btn, C, Chip, Icon, IconBtn, LookCard, st } from '../../src/ui';
 
@@ -85,6 +85,8 @@ export default function Stylist() {
         { ...f.req, note: historyNote([...chat, me]) },
         3,
         { taste },
+        // B4 on this phone when the user turned it on (Agents screen); logged like every agent call
+        phoneReady('b4-stylist') ? async (p) => (await runAgent<{ text: string }>('b4-stylist', p)).output.text : undefined,
       );
       const reply: ChatTurn = {
         id: uid(),
@@ -200,7 +202,7 @@ export default function Stylist() {
                     ))}
                   {t.result?.ok && (
                     <Text style={{ fontSize: 11.5, color: C.muted, textAlign: 'left' }}>
-                      {t.result.source === 'ai' ? 'هوش مصنوعی · شناسه‌ها بررسی شد' : 'قواعد محلی'}
+                      {t.result.source === 'ai' ? `هوش مصنوعی${t.result.onPhone ? ' روی گوشی' : ''} · شناسه‌ها بررسی شد` : 'قواعد محلی'}
                     </Text>
                   )}
                 </View>

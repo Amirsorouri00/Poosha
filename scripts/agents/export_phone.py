@@ -88,6 +88,12 @@ def a4():
     lower(m.eval(), (torch.zeros(1, 3, S, S),), AGENTS / "a4-embedder/phone.pte")
 
 
+def a2():
+    from train_a2_cutout import Cutter, PhoneCutter, S
+    m = Cutter(pretrained=False); m.load_state_dict(torch.load(AGENTS / "a2-cutout/model.pt", map_location="cpu"))
+    lower(PhoneCutter(m.eval()), (torch.zeros(1, 3, S, S),), AGENTS / "a2-cutout/phone.pte")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["a3", "b3", "b9", "b1"]:
         try:

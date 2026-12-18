@@ -9,7 +9,7 @@ export interface Garment {
   id: string;
   name: string;
   category: Category;
-  detail?: 'jewelry' | 'other' | 'suit';
+  detail?: 'jewelry' | 'other' | 'suit' | 'sandals';
   color: string; // key of COLORS
   occasions: Occasion[];
   season: Season;
@@ -76,7 +76,7 @@ export interface StyleRequest {
 }
 
 export type StyleResult =
-  | { ok: true; looks: Look[]; source: 'ai' | 'rules' }
+  | { ok: true; looks: Look[]; source: 'ai' | 'rules'; onPhone?: boolean }
   | { ok: false; reason: string; missing: Category[] };
 
 // ---------- vocabulary ----------
@@ -84,15 +84,21 @@ export const CATEGORIES: Record<Category, string> = {
   top: 'بالاتنه', bottom: 'پایین‌تنه', dress: 'پیراهن بلند', layer: 'رویه', shoes: 'کفش', bag: 'کیف', accessory: 'اکسسوری',
 };
 // Keep finer inventory labels compatible with the seven slots used by the stylist.
-export const INVENTORY = { ...CATEGORIES, jewelry: 'زیورآلات', other: 'سایر', suit: 'کت و شلوار' };
+// Sandals stay shoes for the stylist; they are a kind of their own in the closet, pickers and names.
+export const INVENTORY = {
+  top: CATEGORIES.top, bottom: CATEGORIES.bottom, dress: CATEGORIES.dress, layer: CATEGORIES.layer, shoes: CATEGORIES.shoes, sandals: 'صندل',
+  bag: CATEGORIES.bag, accessory: CATEGORIES.accessory, jewelry: 'زیورآلات', other: 'سایر', suit: 'کت و شلوار',
+};
 export type InventoryKind = keyof typeof INVENTORY;
 export const inventoryKinds = Object.keys(INVENTORY) as InventoryKind[];
 export function inventoryKind(g: Pick<Garment, 'category' | 'detail'>): InventoryKind {
   if (g.category === 'layer' && g.detail === 'suit') return 'suit';
+  if (g.category === 'shoes' && g.detail === 'sandals') return 'sandals';
   return g.category === 'accessory' && (g.detail === 'jewelry' || g.detail === 'other') ? g.detail : g.category;
 }
 export function inventoryFields(kind: InventoryKind): Pick<Garment, 'category' | 'detail'> {
   if (kind === 'suit') return { category: 'layer', detail: 'suit' };
+  if (kind === 'sandals') return { category: 'shoes', detail: 'sandals' };
   return kind === 'jewelry' || kind === 'other'
     ? { category: 'accessory', detail: kind }
     : { category: kind, detail: undefined };

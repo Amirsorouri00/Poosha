@@ -13,15 +13,24 @@ import { TIER, phoneCachedRegistered, registerPhone } from './agents';
 import { ladder, type AgentId } from '@poosha/core/agents';
 
 type RNE = typeof import('react-native-executorch');
-const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'a1-detector', 'a4-embedder'];
+const PHONE: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'a1-detector', 'a4-embedder', 'a2-cutout', 'b4-stylist'];
 const FILES: Record<string, string[]> = {
   'a3-attributes': ['phone.pte', 'labels.json'],
   'b1-router': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b9-moderation': ['phone.pte', 'labels.json', 'tokenizer.json'],
   'b3-compat': ['phone.pte'],
   'a1-detector': ['phone.pte'],
+  'a2-cutout': ['phone.pte'],
   'a4-embedder': ['phone.pte'],
+  'b4-stylist': ['phone.pte', 'tokenizer.json', 'tokenizer_config.json'],
 };
+// B4 is hundreds of MB: downloaded only after the user turns it on in the Agents screen.
+const B4_ON = 'poosha.b4.onPhone';
+export async function phoneStylistOn() { return (await AsyncStorage.getItem(B4_ON)) === '1'; }
+export async function setPhoneStylist(on: boolean) {
+  await AsyncStorage.setItem(B4_ON, on ? '1' : '0');
+  if (on) await initPhoneAgents();
+}
 // v2: files are cached per version (the version is in the URL path). The first list cached every update under the first
 // version's file, so the phone ran old weights under a new version; it is dropped once and its files deleted.
 const MANIFEST = 'poosha.phoneAgents.v2';
@@ -54,6 +63,14 @@ export async function initPhoneAgents() {
     await AsyncStorage.removeItem(OLD_MANIFEST);
   }
   const manifest: Record<string, Entry> = JSON.parse((await AsyncStorage.getItem(MANIFEST)) ?? '{}');
+  // iOS moves the app's data folder to a new id when the app is reinstalled, so saved absolute paths go stale (the
+  // phone then failed every model with AccessFailed). Paths are re-based onto today's Documents folder; a model whose
+  // file is really gone is dropped and downloaded again below.
+  for (const [id, e] of Object.entries(manifest)) {
+    e.paths = Object.fromEntries(Object.entries(e.paths).map(([f, p]) => [f, rebase(p)]));
+    if (!Object.values(e.paths).every((p) => new File(p.startsWith('file://') ? p : 'file://' + p).exists)) delete manifest[id];
+  }
+  await AsyncStorage.setItem(MANIFEST, JSON.stringify(manifest));
   for (const id of want) if (manifest[id]) register(id, manifest[id]);
   phoneCachedRegistered();
   try {
@@ -61,6 +78,7 @@ export async function initPhoneAgents() {
     for (const id of want) {
       const card = agents.find((a) => a.id === id);
       if (!card?.phone_pte_mb || manifest[id]?.version === card.version) continue;
+      if (id === 'b4-stylist' && !(await phoneStylistOn())) continue;
       const urls = Object.fromEntries(FILES[id].map((f) => [f, client.agents.fileUrl(id, f, card.version)]));
       const paths = await rne.download(urls);
       manifest[id] = { version: card.version, trained: card.trained, paths };
@@ -75,6 +93,12 @@ export async function initPhoneAgents() {
 }
 
 const plain = (p: string) => p.replace(/^file:\/\//, '');
+function rebase(p: string) {
+  const i = p.indexOf('/Documents/');
+  if (i < 0) return p;
+  const docs = Paths.document.uri.replace(/^file:\/\//, '').replace(/\/$/, '');
+  return (p.startsWith('file://') ? 'file://' : '') + docs + p.slice(i + '/Documents'.length);
+}
 const readJson = async (p: string) => JSON.parse(await new File(p.startsWith('file://') ? p : 'file://' + p).text());
 
 function model(id: AgentId, e: Entry, extra?: () => Promise<any>) {
@@ -186,6 +210,55 @@ function register(id: AgentId, e: Entry) {
         maskT.dispose();
       }
     });
+  } else if (id === 'b4-stylist') {
+    // One chat session holds the model (~0.5 GB); it is reset to the system prompt for each request and let go after
+    // two idle minutes so iOS does not end the app for memory.
+    let session: Promise<import('react-native-executorch').LLMChatSession> | null = null, sys = '', idle: ReturnType<typeof setTimeout> | undefined;
+    const drop = async () => { const s = session; session = null; if (s) (await s).dispose(); };
+    registerPhone(id, async (input) => {
+      const system = String(input.system), user = String(input.user);
+      clearTimeout(idle);
+      if (session && sys !== system) await drop();
+      if (!session) {
+        sys = system;
+        session = rne!.createLLMChatSession(
+          { modelPath: plain(e.paths['phone.pte']), tokenizerPath: plain(e.paths['tokenizer.json']), tokenizerConfigPath: plain(e.paths['tokenizer_config.json']) },
+          { generationConfig: { enableThinking: false, maxNewTokens: 500, temperature: 0.2 }, initialMessages: [{ role: 'system', content: system }] },
+        );
+        session.catch(() => (session = null));
+      }
+      const s = await session;
+      try {
+        s.reset();
+        const r = await s.sendMessage(user);
+        const last = r.messages[r.messages.length - 1];
+        const text = typeof last?.content === 'string' ? last.content : '';
+        return { output: { text }, confidence: /\{[\s\S]*"looks"[\s\S]*\}/.test(text) ? 1 : 0, model: tag };
+      } finally {
+        idle = setTimeout(() => void drop(), 120_000);
+      }
+    });
+  } else if (id === 'a2-cutout') {
+    const get = model(id, e);
+    registerPhone(id, async (input) => {
+      const { model: m } = await get();
+      const { data } = await a1Pixels(String(input.image), 256, true);
+      const x = rne!.tensor('float32', [1, 3, 256, 256], data), out = rne!.tensor('float32', [1, 1, 64, 64]);
+      try {
+        m.execute('forward', [x], [out]);
+        const p = out.getData(new Float32Array(64 * 64));
+        let bin = '', fg = 0, sure = 0;
+        for (const v of p) {
+          bin += String.fromCharCode(Math.round(v * 255));
+          if (v > 0.5) fg++;
+          if (v < 0.2 || v > 0.8) sure++;
+        }
+        return { output: { mask: btoa(bin), size: 64, fg: +(fg / p.length).toFixed(3) }, confidence: +(sure / p.length).toFixed(3), model: tag };
+      } finally {
+        x.dispose();
+        out.dispose();
+      }
+    });
   } else if (id === 'a1-detector') {
     const get = model(id, e);
     registerPhone(id, async (input) => {
@@ -292,7 +365,8 @@ async function a3Pixels(src: string): Promise<Float32Array> {
 
 /** A1 (320) and A4 (224) input, as train_a1_detector.letterbox / train_a4_embedder.square: fit into S×S on white,
  * ImageNet mean/std, channels first. */
-async function a1Pixels(src: string, S = 320) {
+// stretch: resize to S x S (A2 is trained on stretched crops); otherwise fit and pad with white (A1, A4).
+async function a1Pixels(src: string, S = 320, stretch = false) {
   let uri = src;
   if (src.startsWith('data:')) {
     const f = new File(Paths.cache, `a1-${Date.now()}.${src.startsWith('data:image/png') ? 'png' : 'jpg'}`);
@@ -304,7 +378,7 @@ async function a1Pixels(src: string, S = 320) {
   const ctx = ImageManipulator.manipulate(uri);
   const probe = await ctx.renderAsync();
   const r = S / Math.max(probe.width, probe.height);
-  const nw = Math.max(1, Math.round(probe.width * r)), nh = Math.max(1, Math.round(probe.height * r));
+  const nw = stretch ? S : Math.max(1, Math.round(probe.width * r)), nh = stretch ? S : Math.max(1, Math.round(probe.height * r));
   ctx.resize({ width: nw, height: nh });
   const png = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.PNG, base64: true });
   const bin = atob(png.base64!), raw = new Uint8Array(bin.length);

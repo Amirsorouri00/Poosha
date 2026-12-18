@@ -27,6 +27,9 @@ async function local(src: string) {
   return f.uri;
 }
 
+/** Cache key of a closet photo: a new photo for the same item gets new vectors. */
+export const photoKey = (id: string, image: string) => `g:${id}:${image.length}:${image.slice(-16)}`;
+
 export type Vec = { vec: number[]; space: string; callId?: string };
 
 /** The photo's vector, from the cache or by running A4 (phone, else laptop). null when A4 is unavailable. */

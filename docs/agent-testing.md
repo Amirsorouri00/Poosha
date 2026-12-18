@@ -24,6 +24,12 @@ to the rules that were there before, and the app says so instead of failing.
 | Agent | What it does | Phone (dev build) | Laptop | Rules fallback |
 |---|---|---|---|---|
 | A3 attribute reader | Photo → category, colour, season, style, fine type | exported (.pte), loads once a dev build exists | yes | old colour/shape rules |
+| A1 garment detector | Photo of several clothes → a box and category per piece | exported (.pte) | yes | draw boxes by hand |
+| A2 piece cut-out | Crop around one piece → mask of that piece only (not its neighbours) | exported (.pte) | yes | Apple's lift (iPhone) or the rules cut-out |
+| A4 similar items | Garment photo → 256-number vector for «مشابه» | exported (.pte) | yes | none |
+| B4 phone stylist | Closet + request → looks (IDs, Persian title, reason) | 469 MB, opt-in on T3 phones | – (the 3B stylist runs behind the API) | the rules stylist |
+| B5 shop tagger | Shop product title → category and colour | – | yes | the word rules (B5 is off in the crawler) |
+| B10 style profile | Closet photos → sporty / formal shares | JSON head (runs in the app) | yes | colours only |
 | B1 request router | Persian/English request → intent + slots (date, occasion, colour, exclusions…) | exported (.pte) | yes | keyword rules |
 | B3 outfit harmony | 2–8 pieces → how well they go together (0–100%) | exported (.pte) | yes | none |
 | B8 size advisor | Height, weight, sizes → best size | – | yes | none |
@@ -48,6 +54,28 @@ and, for trained ones, their test scores. Tap a trained agent to try it. After e
   clothing (a mug). For the mug it should say "لباس نیست".
 - **Known weak spots:** colour is the weakest head (~71% on the test split), especially beige/cream/white and navy/black;
   photos with a person in them are harder than product shots, because it learned from product photos.
+
+### A2 piece cut-out
+- **In the real flow:** Closet → + → «چند لباس در یک عکس», pick a photo where pieces touch or overlap (the beige set:
+  jacket on a hanger over the dress, sandals at the hem). Keep A1's boxes and tap «بررسی». Each piece's picture should
+  show that piece alone on a clear background; before A2, the jacket's picture kept a strip of the dress.
+- **What I read in the log:** an `a2-cutout` call per piece with `fg` (share of the crop kept) and where it ran; if a
+  piece's picture is wrong, delete or edit it and tell me which one.
+- **Known weak spots:** its mask is coarse (64×64), so thin straps and chains can be cut; when Apple's lift and A2
+  disagree on a thin part, the app keeps only what both kept.
+
+### B4 phone stylist
+- **Turn it on:** Profile → عامل‌ها → «دانلود و روشن کردن» (only on T3 phones; about 469 MB from the laptop, keep the app
+  open until the line says it is active).
+- **Try:** the stylist chat with a work outfit, navy jacket and black shoes locked, jeans excluded. Replies made on the
+  phone are labelled «هوش مصنوعی روی گوشی». Ask for something your closet cannot make (a dress when you own none): it
+  should say no look is possible.
+- **What I read in the log:** `b4-stylist` calls with how long they took and whether the looks passed the validator.
+
+### B10 style profile
+- **Try:** Profile → ویرایش نمایه. Under «سبک‌های محبوب» a line «پوشا از کمدت حدس می‌زند: …» appears after a few seconds
+  (it reads up to 24 closet photos). Tell me whether the sporty and formal shares match your closet.
+- **Known weak spots:** only sporty and formal are read from photos; it learned from product photos, not worn clothes.
 
 ### B1 request router
 - **In the lab:** type a request, e.g. «پنجشنبه عروسی دارم، یه تیپ بده ولی جین نباشه». Expect intent `style_request`
@@ -114,5 +142,4 @@ from the laptop (A3 about 14 MB, B1 and B9 about 100 MB each before int8) while 
 ## Not yet possible
 
 - **Android:** needs Android Studio and an Android device or emulator: `npx expo run:android`.
-- **Agents still waiting:** A1 detector and A4 similar items (Fashionpedia and SigLIP2 downloads), A2 phone cut-out,
-  B4 phone stylist (Qwen3-0.6B LoRA), and the GPU-server agents (Prettify, try-on, avatar, runway).
+- **Agents still waiting:** B7 receipt reader, and the GPU-server agents (Prettify, try-on, avatar, runway).

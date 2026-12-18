@@ -102,6 +102,68 @@ def _a1():
     return _loaded["a1"][0]
 
 
+@handler("a2-cutout")
+def a2(inp: dict):
+    """A crop around one piece -> {mask: 64x64 bytes (0-255, base64, row by row), size: 64, fg: share of the crop}.
+    Only the piece the crop is about; a neighbour reaching into it is left out. Confidence: share of pixels the model
+    is sure about (below 0.2 or above 0.8)."""
+    import numpy as np
+    import torch
+    from train_a2_cutout import S
+    from train_a1_detector import MEAN, STD
+    net = _a2()
+    im = image(inp["image"]).resize((S, S))
+    x = torch.from_numpy(((np.asarray(im, np.float32) - MEAN) / STD).transpose(2, 0, 1).copy())[None]
+    with torch.no_grad():
+        p = net(x)[0, 0].numpy()
+    sure = float(((p < 0.2) | (p > 0.8)).mean())
+    return {"mask": base64.b64encode((p * 255).round().astype(np.uint8).tobytes()).decode(), "size": int(p.shape[0]),
+            "fg": round(float((p > 0.5).mean()), 3)}, round(sure, 3)
+
+
+def _a2():
+    import torch
+    from train_a2_cutout import Cutter, PhoneCutter
+    f = AGENTS / "a2-cutout/model.pt"
+    stamp = f.stat().st_mtime
+    if _loaded.get("a2", (None, 0))[1] != stamp:
+        m = Cutter(pretrained=False)
+        m.load_state_dict(torch.load(f, map_location="cpu"))
+        _loaded["a2"] = (PhoneCutter(m.eval()).eval(), stamp)
+    return _loaded["a2"][0]
+
+
+@handler("b5-shop-tagger")
+def b5(inp: dict):
+    """A shop product title -> {category: {value, p}, color: {value, p}} ("none" when the title names no colour).
+    Confidence: the category's."""
+    import torch
+    net, tokz, labels = _b5()
+    enc = tokz(["query: " + str(inp["title"])[:300]], truncation=True, max_length=48, return_tensors="pt")
+    with torch.no_grad():
+        lc, lk = net(enc["input_ids"], enc["attention_mask"])
+    pc, pk = lc.softmax(1)[0], lk.softmax(1)[0]
+    c, k = int(pc.argmax()), int(pk.argmax())
+    return {"category": {"value": labels["categories"][c], "p": round(float(pc[c]), 3)},
+            "color": {"value": labels["colors"][k], "p": round(float(pk[k]), 3)}}, round(float(pc[c]), 3)
+
+
+def _b5():
+    import torch
+    from transformers import AutoConfig, AutoModel, AutoTokenizer
+    from common import WEIGHTS
+    from train_b5_shop_tagger import Tagger
+    f = AGENTS / "b5-shop-tagger/model.pt"
+    stamp = f.stat().st_mtime
+    if _loaded.get("b5", (None, 0))[1] != stamp:
+        base = WEIGHTS / "multilingual-e5-small"
+        net = Tagger(AutoModel.from_config(AutoConfig.from_pretrained(base)))
+        net.load_state_dict(torch.load(f, map_location="cpu"))
+        labels = json.loads((AGENTS / "b5-shop-tagger/labels.json").read_text())
+        _loaded["b5"] = ((net.eval(), AutoTokenizer.from_pretrained(base), labels), stamp)
+    return _loaded["b5"][0]
+
+
 @handler("a4-embedder")
 def a4(inp: dict):
     """A garment photo -> {vector: 256 numbers, unit length}; compare two with a dot product (1 = same look)."""
@@ -274,7 +336,7 @@ def run(agent_id: str, body: Run):
 
 
 # Files a development build downloads to run an agent on the phone. Fixed names only: nothing else under ~/PooshaModels is served.
-PHONE_FILES = {"phone.pte", "labels.json"}
+PHONE_FILES = {"phone.pte", "labels.json", "tokenizer.json", "tokenizer_config.json", "head.json"}
 
 
 @app.get("/agents/{agent_id}/files/{name}")

@@ -14,6 +14,10 @@ Open **Profile → عامل‌ها (Agents)** to try each agent and mark answers
 | A3 attribute reader v0.2 (EfficientNet-Lite0) | Product photos: category 97.2%, type 89.2%, style 91.6%, season 74.1%, colour 73.9% (4,360). Polyvore photos: category 88.4% (3,200). 9 real flat-lay photos: category 6/9, colour 7/9 | phone (13.9 MB) or laptop, ~90 ms CPU |
 | A1 garment detector 0.2 (MobileNetV4-small, CenterNet head) | Fashionpedia val AP50 0.601 (0.1: 0.617). 600 synthetic flat-lays AP50 0.799 (0.1: about 0.33). At the app's cut-off 0.28 (400 photos each): flat-lays precision 0.90 / recall 0.90, photos of people 0.65 / 0.66 | phone (6.8 MB) or laptop |
 | A4 similar items 0.1 (MobileNetV4-small, distilled from SigLIP2-B/16) | 6,000 test items: same type among 10 nearest 79.6% (teacher 80.0%), same type and colour 32.1% (teacher 30.3%), phone-style copy finds its original 97.6% | phone (13.1 MB) or laptop |
+| A2 piece cut-out 0.1 (MobileNetV4-small + small decoder) | Mask of the piece a box is about, 800 crops each: synthetic flat-lays IoU 0.88, Fashionpedia photos of people 0.82 (keeping the whole box: 0.55 and 0.48) | phone (5.6 MB) or laptop |
+| B4 phone stylist 0.1 (Qwen3-0.6B + LoRA) | 60 held-out synthetic closets, app validator: valid look in 54/55 (untuned 0.6B: 26/55), looks filled 0.73 (0.32), invented IDs 0 (5), honest no-match 0/5. Phone file (4-bit) on the first 20: 18/20, 0.73 (full precision 19/20, 0.78) | phone T3 (469 MB, opt-in) |
+| B5 shop tagger 0.1 (e5-small, full vocabulary) | English titles: category 99.3%, colour 96.9% (2,000). 48 hand-written Persian titles: category 70.8%, colour 83.3%; with garment words the templates never used 8/20 (the word rules: 5 right, 1 wrong, 14 left out) | laptop; off in the crawler (POOSHA_B5=1) |
+| B10 style profile 0.1 (linear head on A4 vectors) | 6,228 held-out product photos: usage 90.7% (always "casual": 77.9%), balanced 85%; sporty found 73%, formal 83% | phone (JavaScript, 10 kB) or laptop |
 | B1 request router (e5-small, pruned) | Template test: intent 99.2%, slot F1 0.96. 30 hand-written requests: 26/30 | phone (59.8 MB, int8) or laptop |
 | B3 outfit harmony (2-layer transformer, 0.5M) | 29,538 Polyvore outfits: AUC 0.82 with photos, 0.74 from category and colour only | phone (1.8 MB, category and colour) or laptop |
 | B8 size advisor | Weak: AUC 0.58–0.67 on 19,254 RentTheRunway reviews; demo only | laptop |
@@ -69,6 +73,41 @@ weights under a new version (react-native-executorch caches by URL without its q
 path and the server refuses a mismatch); log rows sent twice at once were both stored (inserts now one batch at a time);
 a call that fails on every rung is now logged, with why each rung did not answer. Not right yet: touching pieces stay
 together in each other's cut-out; sandals are saved as shoes (no shoe types); A1 is a little worse on photos of people.
+Sandal type: shoes get the type «صندل» when A3's type head reads Sandals, Sports Sandals or Flip Flops at 15% or more
+(the closet filter, editor and shop pages list it after «کفش»). Phone models: after a reinstall iOS moved the app's
+folder and every phone model failed to load (AccessFailed), so all calls went to the laptop; saved paths are now
+re-based at start-up and a missing file is downloaded again.
+A2 piece cut-out 0.1: for a crop from a multi-garment photo, A2 returns a 64×64 mask of the piece the box is about,
+trained on crops (loose, tight, shifted like A1's boxes) of synthetic flat-lays where every pixel's piece is known and
+of Fashionpedia garment outlines, 6 epochs (results in the table). The app keeps Apple's lift pixels where A2 agrees
+(sharp edges, only this piece) and uses A2 alone when the lift misses it or is not there (web, Android). Phone file
+5.6 MB, ExecuTorch output within 0.000002 of PyTorch. On the beige set (laptop copy of the phone's path) the dress strip
+and the sandal leave the jacket's cut-out and the jacket's sleeve leaves the dress's; the lift-and-A2 combination drops
+part of a thin sandal strap. Not verified: A2 on the iPhone (needs a relaunch to download it). A3 reads the sandals'
+type at 8–15% on a small 330×440 copy of that photo and 24% on the phone's full-size photo, so «صندل» depends on size.
+B4 phone stylist 0.1: Qwen3-0.6B with a LoRA on all 28 layers, trained with MLX on the 2,000 synthetic closets used for
+the laptop's 3B stylist (1,000 steps; validation loss 1.87 → 0.043 and flat after step 500; a first run at a 4× higher
+learning rate diverged and was restarted). Results in the table: close to the laptop's 3B (55/55, 0.83) and above an
+untuned 7B (46/55, 0.68), 1.5 s median on the laptop. Exported with ExecuTorch (int4 weights, int8 activations and
+embeddings, XNNPACK) to a 469 MB file; scored through ExecuTorch on the laptop with the same script. On a T3 phone the
+Agents screen offers to download it; once on, the stylist screen tries it first, labels its looks «هوش مصنوعی روی گوشی»
+and falls back to the server stylist and the rules when its looks fail the validator. Not verified: download and
+answers on a phone, speed on a phone. It answers impossible requests with invalid looks (0/5 honest); the validator
+drops them, so the app then says no look is possible.
+B5 shop tagger 0.1: reads a product title the crawler's word rules cannot tag. Trained on 41,602 Fashion Product Images
+titles and 30,000 synthetic Persian shop titles (results in the table). It is confidently wrong on Persian garment words
+it has never seen («پافر» → shoes at 97%), so where the rules leave a product out, B5 would list most of them under the
+wrong kind; the crawler therefore uses it only with POOSHA_B5=1. Real Persian titles with their shop category (from the
+category page they were collected on) are the data that would fix it.
+B10 style profile 0.1: a linear head on A4's vectors trained on Fashion Product Images' usage labels (casual, sport,
+formal, ethnic; results in the table, random split, so near-identical products may sit on both sides). The profile
+editor shows «پوشا از کمدت حدس می‌زند»: the sporty and formal shares from up to 24 closet photos, plus minimal or
+colourful from the colours; classic and street have no labels and stay the user's pick. The head is a 10 kB JSON file
+kept on the phone per version. Verified in the web build at 375×812 with three sporty and three formal held-out product
+photos: «مینیمال ۱۰۰٪ · اسپرت ۲۹٪ · رسمی ۲۰٪» (the head gives part of each piece to casual). Fixed on the way: the API
+passed only three file names to the phone (the phone stylist's tokenizer_config.json and B10's head were refused) and
+read each model file whole into memory; it now streams them (469 MB in under a second on the laptop, about 116 MB of
+memory). Not verified: B10 and the phone stylist download on a phone.
 A4 similar items 0.1: MobileNetV4-small student distilled from SigLIP2-B/16 (teacher vectors for 135,602
 Fashion Product Images + Polyvore photos, PCA 768→256), 8 epochs, best epoch 7 (results in the table; a phone-style
 copy is a crop, tilt, light change and tinted background). Phone file 13.1 MB, ExecuTorch output identical to PyTorch. The closet item page shows «مشابه در کمدت» (60% within a category, 80% across categories; ≥90% «شاید تکراری»)

@@ -3,7 +3,8 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 import { shape } from '@poosha/core/learning';
-import { analyze, analyzeWith, boxColor, cutoutFromAlpha, maskColors, type Analysis } from '@poosha/core/vision';
+import { analyze, analyzeWith, boxColor, cutoutFromAlpha, maskColors, pieceCutout, type Analysis } from '@poosha/core/vision';
+import { runAgent } from './agents';
 import { PooshaLift } from '../modules/poosha-lift';
 import { prettify } from '@poosha/core/prettify';
 import { File, Paths } from 'expo-file-system';
@@ -135,7 +136,8 @@ export async function fittingLayer(uri: string) {
   return result.image && result.cutout.confidence >= 0.5 ? toPng(result.image) : uri;
 }
 
-export async function processPhoto(uri: string, max = 512): Promise<Processed> {
+// piece: a crop around one garment of a multi-garment photo; A2 then cuts out that garment only, not its neighbours.
+export async function processPhoto(uri: string, max = 512, piece = false): Promise<Processed> {
   const ctx = ImageManipulator.manipulate(uri);
   ctx.resize({ width: max }); // keeps aspect; portrait photos are narrower than max on their short side
   const ref = await ctx.renderAsync();
@@ -144,7 +146,8 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
   const dec = UPNG.decode(b64ToBytes(png.base64!).buffer as ArrayBuffer);
   const rgba = new Uint8Array(UPNG.toRGBA8(dec)[0]);
   const img = { width: dec.width, height: dec.height, data: rgba };
-  const lifted = await lift(png.uri, dec.width, dec.height);
+  const whole = await lift(png.uri, dec.width, dec.height);
+  const lifted = piece ? ((await a2Piece('data:image/jpeg;base64,' + jpg.base64!, dec.width, dec.height, whole)) ?? whole) : whole;
   const a = lifted ? analyzeWith(img, lifted) : analyze(img);
   // With a mask the colours are measured on the garment alone; without one, on the box minus its background.
   const box = lifted ? (({ ranked }) => ({ color: ranked[0]?.color, ranked }))({ ranked: maskColors(img, lifted.mask) }) : boxColor(img);
@@ -170,6 +173,24 @@ export async function processPhoto(uri: string, max = 512): Promise<Processed> {
       categoryConfidence: a.categoryConfidence,
     },
   };
+}
+
+/** A2's mask of the piece the crop is about, combined with the lift; null when A2 fails or takes over 10 s (then the
+ * whole-photo cut-out is used as before). */
+async function a2Piece(image: string, W: number, H: number, whole: Analysis['cutout'] | null) {
+  try {
+    const r = await Promise.race([
+      runAgent<{ mask: string; size: number }>('a2-cutout', { image }),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('A2 took over 10 s')), 10_000)),
+    ]);
+    const bin = atob(r.output.mask), m = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) m[i] = bin.charCodeAt(i);
+    if (m.length !== r.output.size * r.output.size) return null;
+    const c = pieceCutout(m, r.output.size, W, H, whole);
+    return c.ok ? c : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

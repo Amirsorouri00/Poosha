@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 
 import { router, useLocalSearchParams } from 'expo-router';
-import { type Category, type Garment } from '@poosha/core';
+import { inventoryFields, type Category, type Garment } from '@poosha/core';
 import {
   asWish,
   bookmark,
@@ -435,7 +435,7 @@ export function Shop({ embedded = false }: { embedded?: boolean }) {
             active={cat ?? 'all'}
             onPick={(k) =>
               setCat(
-                k === 'all' ? undefined : k === 'suit' ? 'layer' : k === 'other' || k === 'jewelry' ? 'accessory' : k,
+                k === 'all' ? undefined : inventoryFields(k).category,
               )
             }
           />
@@ -448,7 +448,7 @@ export function Shop({ embedded = false }: { embedded?: boolean }) {
               active={cat ?? 'all'}
               onPick={(k) =>
                 setCat(
-                  k === 'all' ? undefined : k === 'suit' ? 'layer' : k === 'other' || k === 'jewelry' ? 'accessory' : k,
+                  k === 'all' ? undefined : inventoryFields(k).category,
                 )
               }
             />
@@ -702,13 +702,7 @@ export function Shop({ embedded = false }: { embedded?: boolean }) {
                   active={cat ?? 'all'}
                   onPick={(k) =>
                     setCat(
-                      k === 'all'
-                        ? undefined
-                        : k === 'suit'
-                          ? 'layer'
-                          : k === 'other' || k === 'jewelry'
-                            ? 'accessory'
-                            : k,
+                      k === 'all' ? undefined : inventoryFields(k).category,
                     )
                   }
                 />

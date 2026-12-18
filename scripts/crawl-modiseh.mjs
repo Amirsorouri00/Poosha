@@ -4,7 +4,7 @@
 // Usage: node scripts/crawl-modiseh.mjs [maxCategories=60] [pagesPerCategory=2]
 import fs from 'node:fs';
 import path from 'node:path';
-import { robotsAllowed, tagProduct } from '@poosha/core/shop';
+import { robotsAllowed, tagFromAgent, tagProduct } from '@poosha/core/shop';
 
 const BASE = 'https://www.modiseh.com', UA = 'PooshaBot/0.1 (personal wardrobe research prototype; respects robots.txt)';
 const [maxBrands = 60, pages = 2] = process.argv.slice(2).map(Number);
@@ -61,6 +61,21 @@ function productsIn(html) {
   return { items: out.filter((x) => x && x.slug && x.title), totalPages: pagesM ? Number(pagesM[1]) : 1, name };
 }
 
+// Titles the word rules cannot tag are skipped. With POOSHA_B5=1 they go to the B5 agent on this laptop instead; off by
+// default because B5 0.1 misreads Persian garment words it has not seen (8/20 right on hand-written titles), and a wrong
+// category would list a product under the wrong kind.
+let b5 = process.env.POOSHA_B5 === '1', byB5 = 0;
+async function askB5(title, hint) {
+  if (!b5) return undefined;
+  try {
+    const r = await fetch('http://127.0.0.1:8110/agents/b5-shop-tagger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: { title } }) });
+    if (!r.ok) throw new Error(String(r.status));
+    const t = tagFromAgent(title, hint, (await r.json()).output);
+    if (t) byB5++;
+    return t;
+  } catch { b5 = false; console.log('B5 agent not reachable; untagged titles are skipped'); return undefined; }
+}
+
 const today = new Date().toISOString().slice(0, 10); // ISO: the API hides listings older than 7 days
 const products = new Map();
 let skipped = 0, visited = 0;
@@ -75,7 +90,8 @@ for (const b of brands) {
     total = page.totalPages;
     if (p === 1) visited++;
     for (const x of page.items) {
-      const tags = tagProduct(x.title, typeof x.colorHash === 'string' ? x.colorHash : undefined);
+      const hint = typeof x.colorHash === 'string' ? x.colorHash : undefined;
+      const tags = tagProduct(x.title, hint) ?? (await askB5(x.title, hint));
       if (!tags) { skipped++; continue; }
       products.set(x.slug, {
         id: x.slug, shop: 'modiseh', shopLabel: 'مدیسه', url: x.href, title: x.title, image: x.image?.src?.replace(/ /g, '%20'),
@@ -88,4 +104,4 @@ for (const b of brands) {
 }
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify({ shop: 'modiseh', label: 'مدیسه', source: 'category pages allowed by robots.txt', collectedAt: today, requests, products: [...products.values()] }, null, 1));
-console.log(`done: ${products.size} clothing products from ${visited} categories, ${skipped} non-clothing skipped, ${requests} requests → ${OUT}`);
+console.log(`done: ${products.size} clothing products (${byB5} read by B5) from ${visited} categories, ${skipped} non-clothing skipped, ${requests} requests → ${OUT}`);

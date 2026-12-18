@@ -206,9 +206,20 @@ export function createClient(baseUrl: string, kv: KV) {
     ai: {
       status: () => call<AiStatus>('/ai/status', undefined, {}, false),
       /** AI looks when the server has a model and the user is signed in; otherwise the labeled local rules stylist. */
-      async style(wardrobe: Garment[], req: StyleRequest, count = 3, ctx: StyleContext = {}): Promise<StyleResult> {
+      /** onPhone: the B4 stylist on this phone (prompt in, model text out), tried first and with no account needed. */
+      async style(wardrobe: Garment[], req: StyleRequest, count = 3, ctx: StyleContext = {}, onPhone?: (p: { system: string; user: string }) => Promise<string | null>): Promise<StyleResult> {
         const rules = styleRules(wardrobe, req, count, seasonFor(ctx.weather), ctx);
-        if (!rules.ok || !session) return rules;
+        if (!rules.ok) return rules;
+        if (onPhone) {
+          try {
+            const text = await onPhone(buildPrompt(wardrobe, req, count));
+            const looks = text ? parseModelLooks(text, wardrobe, req) : [];
+            if (looks.length) return { ok: true, source: 'ai', onPhone: true, looks: looks.slice(0, count) };
+          } catch {
+            /* the server or the rules next */
+          }
+        }
+        if (!session) return rules;
         try {
           const res = await call<{ text: string }>('/ai/style', { prompt: buildPrompt(wardrobe, req, count) });
           const looks = parseModelLooks(res.text, wardrobe, req);

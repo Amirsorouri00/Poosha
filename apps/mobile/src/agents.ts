@@ -93,7 +93,8 @@ export type Ran<T> = AgentResult<T> & { callId: string };
 export async function runAgent<T>(id: AgentId, input: Record<string, unknown>, rules?: () => T): Promise<Ran<T>> {
   const spec = AGENTS[id];
   if (!phoneReady(id)) await Promise.race([cached, new Promise((r) => setTimeout(r, 3000))]);
-  const rungs = ladder(id, TIER, { phone: phoneReady(id), laptop: await laptop() });
+  // the laptop rung only for agents the laptop serves (B4 on the phone has no laptop twin in apps/agents)
+  const rungs = ladder(id, TIER, { phone: phoneReady(id), laptop: (await laptop()) && laptopVersion.has(id) });
   const callId = uid();
   let from: Rung | undefined, res: AgentResult<T> | null = null;
   const why: Record<string, string> = {}; // logged, so a fallback can be read later (an error, or a low answer)

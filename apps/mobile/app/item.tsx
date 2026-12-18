@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { inventoryKind, OCCASIONS, SEASONS, colorLabel, fa, faDate, removeGarment } from '@poosha/core';
 import type { ShopProduct } from '@poosha/core/shop';
-import { useSimilar, similarPicked, type Match } from '../src/similar';
+import { photoKey, useSimilar, similarPicked, type Match } from '../src/similar';
 import { client, useStore } from '../src/store';
 import { C, IconBtn, Pic, Pill } from '../src/ui';
 
@@ -180,7 +180,6 @@ export default function Item() {
 }
 
 /** Cache key for a photo: the garment and a fingerprint of its image, so a new photo gets a new vector. */
-const photoKey = (id: string, image: string) => `g:${id}:${image.length}:${image.slice(-16)}`;
 
 function Similar<T>({ title, note, res, noPhoto, render }: {
   title: string; note?: string; noPhoto?: boolean;

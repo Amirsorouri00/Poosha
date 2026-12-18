@@ -10,6 +10,7 @@ export interface ShopProduct {
   id: string; shop: string; shopLabel: string; url: string; title: string; image?: string;
   brand: string; brandSlug: string; priceOriginal?: number; priceFinal?: number; discount?: number; available: boolean;
   category: Category; color: string; occasions: Occasion[]; styles: string[]; collectedAt: string; sample?: boolean;
+  taggedBy?: 'b5'; // read by the B5 agent because the word rules found no garment word
 }
 export interface Brand { slug: string; name: string; shop: string; shopLabel: string; count: number; image?: string }
 
@@ -49,6 +50,25 @@ export function tagProduct(rawTitle: string, colorHint?: string): Pick<ShopProdu
   const occasions: Occasion[] = ['daily', ...OCC.filter((x) => has(t, x.words)).map((x) => x.o)];
   if (styles.includes('رسمی') && !occasions.includes('work')) occasions.push('work');
   return { category, color, occasions: [...new Set(occasions)], styles: [...new Set(styles)] };
+}
+
+const SHOP_CATS: Category[] = ['top', 'bottom', 'dress', 'layer', 'shoes', 'bag', 'accessory'];
+
+/**
+ * B5's reading of a title the word rules could not tag (`tagProduct` gave nothing). Kept when B5 is 60%+ sure of a
+ * clothing category the shops list; the colour is the shop's own when it gave one, else the colour B5 read in the title
+ * (50%+), else the product is left out: a listing is never given a guessed colour. Styles need garment words, so only
+ * colourful or minimal is set; occasions: daily.
+ */
+export function tagFromAgent(rawTitle: string, colorHint: string | undefined, out: { category: { value: string; p: number }; color: { value: string; p: number } }):
+  (Pick<ShopProduct, 'category' | 'color' | 'occasions' | 'styles'> & { taggedBy: 'b5' }) | undefined {
+  const category = out.category.value as Category;
+  if (!SHOP_CATS.includes(category) || out.category.p < 0.6) return undefined;
+  const hint = colorHint ? (COLORS[colorHint] ? colorHint : colorFromText(colorHint.replace(/\s+(ای)(?=\s|$)/g, '\u200c$1'))) : undefined;
+  const color = hint ?? (COLORS[out.color.value] && out.color.p >= 0.5 ? out.color.value : undefined);
+  if (!color) return undefined;
+  const printed = has(rawTitle.toLowerCase(), PRINT);
+  return { category, color, occasions: ['daily'], styles: [printed || !COLORS[color]?.neutral ? 'رنگی' : 'مینیمال'], taggedBy: 'b5' };
 }
 
 /** robots.txt rules for user-agent * (Allow/Disallow with * and $; the longest matching rule wins, Allow on a tie). */

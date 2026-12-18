@@ -300,6 +300,32 @@ export function cutoutFromAlpha(alpha: Uint8Array, W: number, H: number): Cutout
   return { ok: true, mask, bbox: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, fg, confidence: 0.9 };
 }
 
+/**
+ * A2's mask of one piece (size x size probabilities 0-255, for a crop stretched to a square) brought to the crop's
+ * W x H, and combined with a whole-photo cut-out when there is one: Apple's lift has sharp edges but keeps every subject
+ * (the dress reaching into the jacket's crop), A2 knows which piece the crop is about but is coarse. The lift's pixels
+ * are kept where A2 agrees; when that keeps under half of A2's piece the lift missed it, and A2 alone is used.
+ */
+export function pieceCutout(a2: Uint8Array, size: number, W: number, H: number, lift?: Cutout | null): Cutout {
+  const own = new Uint8Array(W * H);
+  let nOwn = 0;
+  for (let y = 0; y < H; y++) {
+    const fy = Math.min(size - 1, Math.max(0, ((y + 0.5) * size) / H - 0.5)), y0 = Math.floor(fy), y1 = Math.min(size - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < W; x++) {
+      const fx = Math.min(size - 1, Math.max(0, ((x + 0.5) * size) / W - 0.5)), x0 = Math.floor(fx), x1 = Math.min(size - 1, x0 + 1), tx = fx - x0;
+      const v = (a2[y0 * size + x0] * (1 - tx) + a2[y0 * size + x1] * tx) * (1 - ty) + (a2[y1 * size + x0] * (1 - tx) + a2[y1 * size + x1] * tx) * ty;
+      if (v >= 128) { own[y * W + x] = 255; nOwn++; }
+    }
+  }
+  if (lift?.ok) {
+    const both = new Uint8Array(W * H);
+    let n = 0;
+    for (let i = 0; i < W * H; i++) if (own[i] && lift.mask[i]) { both[i] = 255; n++; }
+    if (n >= 0.5 * nOwn) return cutoutFromAlpha(both, W, H);
+  }
+  return cutoutFromAlpha(own, W, H);
+}
+
 /** analyze() with a cut-out that is already known. */
 export function analyzeWith(img: Rgba, c: Cutout): Analysis {
   const dc = dominantColor(img, c.mask);
@@ -330,4 +356,5 @@ export function maskColors(img: Rgba, mask: Uint8Array): { color: string; share:
 
 /** Default Persian name from category + colour, e.g. «بالاتنه سرمه‌ای». */
 export const NOUN: Record<Category, string> = { top: 'بالاتنه', bottom: 'شلوار', dress: 'پیراهن بلند', layer: 'کت', shoes: 'کفش', bag: 'کیف', accessory: 'اکسسوری' };
-export const draftName = (cat: Category, color: string) => `${NOUN[cat]} ${COLORS[color]?.label ?? ''}`.trim();
+export const draftName = (cat: Category, color: string, detail?: string) =>
+  `${cat === 'shoes' && detail === 'sandals' ? 'صندل' : NOUN[cat]} ${COLORS[color]?.label ?? ''}`.trim();

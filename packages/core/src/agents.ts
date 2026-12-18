@@ -104,6 +104,15 @@ export function safeOutput(o: unknown): unknown {
 
 // ---------- A1 garment detector ----------
 /** A detected garment: a box as fractions of the photo, Poosha's category and the detector's score. */
+/**
+ * A3's type head names sandals (Sandals, Sports Sandals, Flip Flops) among 140+ product types. Its top type counts from
+ * 15%: on the beige set's sandals with the background removed it said Sandals 24% (Heels 13%); on the crop with the floor
+ * it said T-shirts, so a raw crop rarely passes.
+ */
+export function isSandals(type?: { value: string; p: number }) {
+  return !!type && ['Sandals', 'Sports Sandals', 'Flip Flops'].includes(type.value) && type.p >= 0.15;
+}
+
 /** also: other categories A1 proposed at the same spot (IoU >= 0.95), e.g. shoes and accessory for sandals. */
 export type DetBox = { x: number; y: number; w: number; h: number; category: string; p: number; also?: string[] };
 const iou = (a: DetBox, b: DetBox) => {
@@ -135,4 +144,32 @@ export function tidyBoxes(boxes: DetBox[], min = 0.28, max = 6): DetBox[] {
   const also = [...new Set(shoes.flatMap((b) => b.also ?? []))].filter((c) => c !== 'shoes');
   const pair: DetBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, category: 'shoes', p: Math.max(...shoes.map((b) => b.p)), also };
   return [...keep.filter((b) => b.category !== 'shoes'), pair].sort((a, b) => b.p - a.p).slice(0, max);
+}
+
+/** B10's head (head.json): a linear layer on A4 vectors of one trained A4 (space). */
+export type StyleHead = { labels: string[]; space: string; W: number[][]; b: number[] };
+
+/**
+ * The closet's style mix for the profile: B10 on each photo's A4 vector, averaged, gives «اسپرت» (sport) and «رسمی»
+ * (formal); the share of neutral colours gives «مینیمال», the rest «رنگی». «کلاسیک» and «خیابانی» have no labels yet and
+ * are left to the user. Vectors from another A4 are ignored. Best first; at most 4, each 15% or more.
+ */
+export function styleSuggestions(vecs: { vec: number[]; space: string }[], neutral: boolean[], head: StyleHead): { style: string; share: number }[] {
+  const ok = vecs.filter((v) => v.space === head.space && v.vec.length === head.W[0]?.length);
+  const out: { style: string; share: number }[] = [];
+  if (ok.length) {
+    const mean = head.labels.map(() => 0);
+    for (const { vec } of ok) {
+      const z = head.W.map((row, k) => row.reduce((s, w, i) => s + w * vec[i], head.b[k]));
+      const m = Math.max(...z), e = z.map((x) => Math.exp(x - m)), t = e.reduce((a, b) => a + b, 0);
+      e.forEach((x, k) => (mean[k] += x / t / ok.length));
+    }
+    const at = (l: string) => mean[head.labels.indexOf(l)] ?? 0;
+    out.push({ style: 'اسپرت', share: at('sport') }, { style: 'رسمی', share: at('formal') });
+  }
+  if (neutral.length) {
+    const n = neutral.filter(Boolean).length / neutral.length;
+    out.push({ style: 'مینیمال', share: n }, { style: 'رنگی', share: 1 - n });
+  }
+  return out.filter((x) => x.share >= 0.15).sort((a, b) => b.share - a.share).slice(0, 4).map((x) => ({ ...x, share: Math.round(x.share * 100) / 100 }));
 }

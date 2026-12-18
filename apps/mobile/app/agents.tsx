@@ -12,8 +12,9 @@ import { C, Chip, Pill } from '../src/ui';
 import { client, useStore } from '../src/store';
 import { TIER, agentOutcome, flushAgentLog, phoneReady, runAgent } from '../src/agents';
 import { photoData } from '../src/intake';
+import { phoneStylistOn, setPhoneStylist } from '../src/onDevice';
 
-type Card = { id: string; version: string; licence: string; served: boolean; test?: Record<string, unknown> };
+type Card = { id: string; version: string; licence: string; served: boolean; test?: Record<string, unknown>; phone_pte_mb?: number };
 const TRY: AgentId[] = ['a3-attributes', 'b1-router', 'b9-moderation', 'b3-compat', 'b8-fit'];
 const RUNG: Record<string, string> = { phone: 'گوشی', laptop: 'لپ‌تاپ', server: 'سرور', rules: 'قواعد' };
 
@@ -21,8 +22,10 @@ export default function Agents() {
   const [cards, setCards] = useState<Card[] | null>(null);
   const [open, setOpen] = useState<AgentId | null>(null);
   const [sent, setSent] = useState<string>('');
+  const [b4, setB4] = useState<'off' | 'on' | 'loading'>('off');
   useEffect(() => {
     client.agents.list().then((r) => setCards(r.agents)).catch(() => setCards([]));
+    void phoneStylistOn().then((on) => setB4(on ? 'on' : 'off'));
   }, []);
   const card = (id: string) => cards?.find((c) => c.id === id);
   return (
@@ -40,6 +43,23 @@ export default function Agents() {
             }} />
           {!!sent && <Text style={{ color: C.muted, alignSelf: 'center' }}>{sent}</Text>}
         </View>
+        {TIER === 'T3' && !!card('b4-stylist')?.phone_pte_mb && (
+          <View style={{ backgroundColor: '#fff', borderRadius: 14, padding: 12, gap: 6 }}>
+            <Text style={{ textAlign: 'left' }}>
+              {b4 === 'on'
+                ? phoneReady('b4-stylist') ? 'استایلیست روی این گوشی فعال است؛ بدون اینترنت و بدون ارسال کمدت جواب می‌دهد.' : 'استایلیست روی گوشی روشن است؛ دانلود از لپ‌تاپ…'
+                : `استایلیست را روی همین گوشی اجرا کن (حدود ${fa(card('b4-stylist')!.phone_pte_mb!)} مگابایت از لپ‌تاپ دانلود می‌شود).`}
+            </Text>
+            <Pill small kind={b4 === 'on' ? 'outline' : undefined} title={b4 === 'loading' ? 'در حال دانلود…' : b4 === 'on' ? 'خاموش کردن' : 'دانلود و روشن کردن'}
+              onPress={async () => {
+                if (b4 === 'loading') return;
+                const on = b4 !== 'on';
+                setB4('loading');
+                await setPhoneStylist(on);
+                setB4(on ? 'on' : 'off');
+              }} />
+          </View>
+        )}
         {cards === null && <ActivityIndicator />}
         {(Object.keys(AGENTS) as AgentId[]).map((id) => {
           const s = AGENTS[id], c = card(id);

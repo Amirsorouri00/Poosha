@@ -138,8 +138,9 @@ def background(rng, W, H):
     return Image.fromarray(bg.clip(0, 255).astype(np.uint8))
 
 
-def compose(index, rng):
-    """One synthetic flat-lay: (PIL image, boxes as float array [x0, y0, x1, y1, class])."""
+def compose(index, rng, masks=False):
+    """One synthetic flat-lay: (PIL image, boxes as float array [x0, y0, x1, y1, class]). With masks, also the visible
+    owner of every pixel (piece index, -1 for background) and the piece index of each box, for A2 cut-out training."""
     W = rng.randint(300, 420)  # A1 sees 320 px: a bigger canvas only costs time
     H = int(W * rng.choice([4 / 3, 4 / 3, 1.25, 1.0, 1.5]))
     canvas = background(rng, W, H)
@@ -183,7 +184,7 @@ def compose(index, rng):
         m = a[Y0 - y:Y1 - y, X0 - x:X1 - x] > 128
         owner[Y0:Y1, X0:X1][m] = i
         full_px.append(max(1, int((a > 128).sum())))
-    boxes = []
+    boxes, ids = [], []
     for i, (_, c) in enumerate(pieces):
         ys, xs = np.nonzero(owner == i)
         if len(xs) < 0.3 * full_px[i] or len(xs) < 64:
@@ -192,6 +193,7 @@ def compose(index, rng):
         if x1 - x0 < 8 or y1 - y0 < 8:
             continue
         boxes.append((x0, y0, x1, y1, c))
+        ids.append(i)
     # camera: light, slight blur, JPEG
     arr = np.asarray(canvas, np.float32) * rng.uniform(0.85, 1.1) + rng.uniform(-8, 8)
     canvas = Image.fromarray(arr.clip(0, 255).astype(np.uint8))
@@ -199,6 +201,8 @@ def compose(index, rng):
         canvas = canvas.filter(ImageFilter.GaussianBlur(rng.uniform(0.3, 1.0)))
     import io
     b = io.BytesIO(); canvas.save(b, "JPEG", quality=rng.randint(60, 95)); canvas = Image.open(b).convert("RGB")
+    if masks:
+        return canvas, np.array(boxes, np.float32).reshape(-1, 5), owner, ids
     return canvas, np.array(boxes, np.float32).reshape(-1, 5)
 
 

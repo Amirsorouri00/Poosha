@@ -114,17 +114,30 @@ async def list_agents():
 async def phone_file(agent_id: str, name: str, version: str = ""):
     """Model files for on-device agents (development build), streamed from the laptop's agents service. With a version
     the agents service refuses a file that is not that version (409)."""
-    from fastapi.responses import Response
-    if name not in {"phone.pte", "labels.json", "tokenizer.json"}:
+    from fastapi.responses import StreamingResponse
+    if name not in {"phone.pte", "labels.json", "tokenizer.json", "tokenizer_config.json", "head.json"}:
         raise HTTPException(404, "فایل پیدا نشد")
+    # Streamed, not read whole: the phone stylist's file is ~470 MB and a hotspot can take minutes.
+    client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=600))
     try:
-        async with httpx.AsyncClient(timeout=120) as client:
-            res = await client.get(f"{URL()}/agents/{agent_id}/files/" + (f"{version}/" if version else "") + name)
+        res = await client.send(client.build_request("GET", f"{URL()}/agents/{agent_id}/files/" + (f"{version}/" if version else "") + name), stream=True)
     except httpx.HTTPError:
+        await client.aclose()
         raise HTTPException(503, "سرویس عامل‌ها روی لپ‌تاپ روشن نیست")
     if res.status_code != 200:
-        raise HTTPException(res.status_code, "فایل پیدا نشد")
-    return Response(res.content, media_type=res.headers.get("content-type", "application/octet-stream"))
+        code = res.status_code
+        await res.aclose(); await client.aclose()
+        raise HTTPException(code, "فایل پیدا نشد")
+
+    async def body():
+        try:
+            async for chunk in res.aiter_bytes(1 << 20):
+                yield chunk
+        finally:
+            await res.aclose(); await client.aclose()
+
+    headers = {"content-length": res.headers["content-length"]} if "content-length" in res.headers else {}
+    return StreamingResponse(body(), media_type=res.headers.get("content-type", "application/octet-stream"), headers=headers)
 
 
 class Run(BaseModel):

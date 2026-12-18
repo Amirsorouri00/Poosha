@@ -23,6 +23,7 @@ import {
 } from '@poosha/core';
 import { predict, teach } from '@poosha/core/learning';
 import { draftName } from '@poosha/core/vision';
+import { isSandals } from '@poosha/core/agents';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Engine } from '@poosha/api-client';
 import { finishServerClean, pending, photoData, processPhoto, type Processed } from '../src/intake';
@@ -89,7 +90,7 @@ export default function Review() {
     patch(j.id, (x) => {
       const d = x.draft,
         next = { ...d, ...fields };
-      if (!d.name || d.name === draftName(d.category!, d.color!)) next.name = draftName(next.category!, next.color!);
+      if (!d.name || d.name === draftName(d.category!, d.color!, d.detail)) next.name = draftName(next.category!, next.color!, next.detail);
       return { draft: next, confirmed: !!fields.category || x.confirmed };
     });
   const { dir, kind, t } = useFrame(),
@@ -118,7 +119,7 @@ export default function Review() {
         patch(j.id, { status: 'working' });
         await new Promise((r) => setTimeout(r, 16));
         try {
-          const out = await processPhoto(j.uri);
+          const out = await processPhoto(j.uri, 512, multi);
           const a = out.analysis;
           // A1 saw the whole photo (a dress next to a jacket), so its confident category beats a reading of the crop alone.
           // 0.35: at that score A1's category was right 85% of the time on 400 test flat-lays.
@@ -147,7 +148,7 @@ export default function Review() {
           if (!j.seed?.category) {
             try {
               const img = out.cutout ?? (await photoData(j.uri));
-              type A3 = Record<'category' | 'color' | 'season' | 'style', { value: string; p: number; alternatives?: [string, number][] }>;
+              type A3 = Record<'category' | 'color' | 'season' | 'style' | 'type', { value: string; p: number; alternatives?: [string, number][] }>;
               // At most 20 s (the laptop can be slow while it trains); after that the first guess stays and Save is free.
               const r = await Promise.race([
                 runAgent<A3>('a3-attributes', { image: img }),
@@ -176,13 +177,20 @@ export default function Review() {
                   delete fields.category; // A1's category stays; A3 adds colour and season
                   delete fields.detail;
                 }
-                patch(j.id, (x) => ({
+                patch(j.id, (x) => {
+                  // A shoe whose A3 type is a sandal is saved as «صندل»; a piece that is no longer a shoe drops it.
+                  const cat = (hinted ?? learned ?? fields.category ?? x.draft.category)!;
+                  const detail = cat === 'shoes' && isSandals(o.type) ? 'sandals' : cat === 'shoes' || x.draft.detail !== 'sandals' ? (fields.detail ?? x.draft.detail) : undefined;
+                  const said = { ...fields, ...(detail === 'sandals' ? { detail } : {}) };
+                  const color = fields.color ?? x.draft.color!;
+                  return {
                   open: x.open || (!fields.category && !learned && !hinted),
-                  agent: { callId: r.callId, said: { ...fields }, ranOn: r.ranOn },
-                  draft: x.confirmed ? x.draft : { ...x.draft, ...(learned ? { color: fields.color ?? x.draft.color } : fields), name: draftName((hinted ?? learned ?? fields.category ?? x.draft.category)!, fields.color ?? x.draft.color!) },
+                  agent: { callId: r.callId, said, ranOn: r.ranOn },
+                  draft: x.confirmed ? x.draft : { ...x.draft, ...(learned ? { color } : said), detail, name: draftName(cat, color, detail) },
                   readBy: x.readBy ?? `${hinted ? `A1 دسته (${fa(Math.round(j.hint!.p * 100))}٪) · ` : backed && fields.category ? 'دسته: A1 و A3 هم‌نظر · ' : ''}A3 (${r.ranOn === 'phone' ? 'روی گوشی' : 'لپ‌تاپ'}، ${fa(Math.round(r.confidence * 100))}٪)`,
                   aiError: o.category.value === 'not_clothing' ? 'به نظر لباس نیست؛ دسته را خودت انتخاب کن.' : x.aiError,
-                }));
+                  };
+                });
               }
             } catch {
               // laptop away and no phone model: the on-device rules result stays
@@ -301,7 +309,7 @@ export default function Review() {
               ? { ...st, labels: teach(st.labels, { features: j.out.features, category: j.draft.category! }) }
               : st,
             {
-              name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black'),
+              name: (j.draft.name ?? '').trim() || draftName(j.draft.category ?? 'top', j.draft.color ?? 'black', j.draft.detail),
               category: j.draft.category ?? 'top',
               detail: j.draft.detail,
               price: j.draft.price,

@@ -14,12 +14,14 @@ import { clearSamples, fa, faDate } from '@poosha/core';
 import { client, guestWardrobe, useStore } from '../src/store';
 import { Btn, Screen, st } from '../src/ui';
 import { ReminderSettings } from '../src/reminders';
+import { useStyleSuggestions } from '../src/style';
 
 export default function Me() {
   const { s, up, byId, user, sync, status, lastSync } = useStore();
   const [edit, setEdit] = useState(false),
     [profile, setProfile] = useState(s.profile),
     [portrait, setPortrait] = useState(s.portrait);
+  const suggested = useStyleSuggestions(s.wardrobe, edit);
   const [social, setSocial] = useState<{ followers: number; following: number; handle: string }>();
   useEffect(() => {
     if (user)
@@ -141,6 +143,11 @@ export default function Me() {
                 placeholder="سایز و مدل دلخواه"
               />
               <Text style={st.h3}>سبک‌های محبوب</Text>
+              {!!suggested.length && (
+                <Text style={st.muted}>
+                  {`پوشا از کمدت حدس می‌زند: ${suggested.map((x) => `${x.style} ${fa(Math.round(x.share * 100))}٪`).join(' · ')} (B10 و رنگ‌ها؛ برای افزودن روی سبک بزن)`}
+                </Text>
+              )}
               <View style={st.wrap}>
                 {STYLES.map((v) => (
                   <Chip
